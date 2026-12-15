@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Install outside the checkout as the forced command for the Actions key.
+set -euo pipefail
+cd "$HOME/catan"
+exec 9>"$HOME/.catan-deploy.lock"
+flock -w 120 9
+[[ ${SSH_ORIGINAL_COMMAND:-} =~ ^release\ ([0-9a-f]{40})$ ]] || exit 2
+sha=${BASH_REMATCH[1]}
+bundle=$(mktemp)
+trap 'rm -f "$bundle"' EXIT
+timeout 300 head -c 104857601 > "$bundle"
+[[ $(stat -c %s "$bundle") -le 104857600 ]]
+git bundle verify "$bundle" >/dev/null
+git fetch --quiet --no-tags "$bundle" refs/heads/release
+[[ $(git rev-parse FETCH_HEAD) == "$sha" ]]
+git merge --ff-only "$sha"
+[[ $(git rev-parse HEAD) == "$sha" ]]
+git update-ref refs/remotes/origin/main "$sha"
+./deploy.sh

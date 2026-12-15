@@ -331,33 +331,12 @@ ADMIN_USERNAME=admin ADMIN_PASSWORD=xxx npm start
 
 ## 自动部署（GitHub Actions）
 
-推送到 `main` 分支后，Actions 会先运行测试，通过后 SSH 到服务器执行
-`git reset --hard origin/main && ./deploy.sh`。
+推送到 `main` 后先运行测试。通过后，Actions 用 SSH 将本次提交的 Git bundle 发送到服务器。服务器仅接受快进更新，核对提交后运行 `./deploy.sh`，无需从 GitHub 拉取代码。也可以在 Actions 页面选择 main 手动运行。
 
-**一次性准备**
+1. 在服务器上将仓库克隆到 `~/catan`，按上文配置 `.env` 和 Docker。运行 `install -m 700 ~/catan/.github/scripts/catan-release ~/catan-release`，该脚本更新时需重新安装。
+2. 单独生成 Ed25519 部署密钥。在服务器的 `~/.ssh/authorized_keys` 中为公钥添加前缀 `restrict,command="/home/ubuntu/catan-release" `（按实际用户调整绝对路径，公钥前留空格）。
+3. 在仓库 Actions Secrets 配置 `SSH_HOST`、`SSH_KEY`（部署私钥）和 `SSH_KNOWN_HOSTS`（经控制台核对的 SSH 主机公钥记录，含主机地址）。`SSH_USER` 和 `SSH_PORT` 默认分别为 ubuntu 和 22。
 
-1. 服务器上克隆代码并写好端口配置：
-   ```bash
-   git clone https://github.com/skyofish/catan-online.git ~/catan
-   echo "CATAN_PORT=80" > ~/catan/.env
-   ```
-2. 服务器上生成一把专用于部署的密钥，并允许它登录：
-   ```bash
-   ssh-keygen -t ed25519 -f ~/.ssh/github_deploy -N "" -C github-actions
-   cat ~/.ssh/github_deploy.pub >> ~/.ssh/authorized_keys
-   cat ~/.ssh/github_deploy      # 复制输出的全部内容，下一步要用
-   ```
-3. 在 GitHub 仓库 Settings → Secrets and variables → Actions 添加：
-
-   | Secret | 值 |
-   | --- | --- |
-   | `SSH_HOST` | 服务器 IP |
-   | `SSH_KEY` | 上一步输出的私钥全文（包括 BEGIN / END 行） |
-   | `SSH_USER` | 可选，默认 `ubuntu` |
-   | `SSH_PORT` | 可选，默认 `22` |
-   | `DEPLOY_PATH` | 可选，默认 `~/catan` |
-
-之后每次推送都会自动部署；也可以在 Actions 页面手动点 “Run workflow”。
 手动部署：在服务器上 `cd ~/catan && git pull && ./deploy.sh`。
 
 ## 环境变量

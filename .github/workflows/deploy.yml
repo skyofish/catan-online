@@ -21,12 +21,18 @@ jobs:
       - run: npm test
 
   deploy:
+    if: github.ref == 'refs/heads/main'
     needs: test # 测试不通过就不部署
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: 配置 SSH
         env:
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
           SSH_KEY: ${{ secrets.SSH_KEY }}
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
@@ -41,22 +47,17 @@ jobs:
           mkdir -p ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          if ! ssh-keyscan -T 15 -p "$SSH_PORT" -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null; then
-            echo "::error::无法连接 $SSH_HOST:$SSH_PORT，请检查服务器是否运行、防火墙是否放行 SSH 端口。"
-            exit 1
-          fi
+          test -n "$SSH_KNOWN_HOSTS"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
 
-      - name: 在服务器上拉取代码并重启
+      - name: 发送通过测试的提交并部署
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER || 'ubuntu' }}
           SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || '~/catan' }}
         run: |
-          ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" bash -s <<SCRIPT
-          set -e
-          cd $DEPLOY_PATH
-          git fetch --quiet origin main
-          git reset --hard origin/main
-          ./deploy.sh
-          SCRIPT
+          git update-ref refs/heads/release "$GITHUB_SHA"
+          git bundle create "$RUNNER_TEMP/release.bundle" refs/heads/release
+          ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+            -i ~/.ssh/deploy_key -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
+            "release $GITHUB_SHA" < "$RUNNER_TEMP/release.bundle"
