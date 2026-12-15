@@ -12,7 +12,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const fmtT = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s)) % 60).padStart(2, '0')}`;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const COLORS = ['#e0b458', '#6fb3d9', '#e07a5f', '#8fc49a', '#b48ad6', '#e8e4d8', '#d96a8a', '#5fc4c0'];
-const BOT_TAG = { easy: '菜鸟电脑', normal: '老手电脑', hard: '大神电脑', ai: '智谱 AI' };
+const BOT_TAG = { easy: '菜鸟电脑', normal: '老手电脑', hard: '大神电脑', ai: 'AI 玩家' };
 const USE_LABEL = { decode: '修机', heal: '治疗', rescue: '救人', drop: '放板', vault: '翻越', gate: '开门', hatch: '跳地窖', pickup: '扛起', cage: '关笼', break: '砸板' };
 const ACT_LABEL = { decode: '修发报机', heal: '治疗队友', rescue: '开笼救人', gate: '拉电闸', selfheal: '自我包扎', break: '砸木板', pickup: '扛起', cage: '关进铁笼' };
 const ST_NAME = { ok: '在场', down: '倒地', carried: '被扛着', caged: '在笼中', escaped: '逃脱', dead: '淘汰' };

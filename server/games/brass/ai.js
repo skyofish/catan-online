@@ -1,8 +1,8 @@
 'use strict';
-// 工业革命：伯明翰的智谱 AI 玩家：与卡坦岛共用同一个智谱接口（并发、超时与用量统计都在 catan/ai.js）。
+// 工业革命：伯明翰的AI 玩家：与卡坦岛共用同一个模型接口（并发、超时与用量统计都在 catan/ai.js）。
 // 程序先用内置策略算出合法且排好序的候选行动（附带估值），模型只负责从前几名里挑一个，
 // 顺便说一句台词。回答无效、超时或出错时由内置策略决定，对局不会卡住。
-const zhipu = require('../catan/ai');
+const sharedAI = require('../catan/ai');
 const D = require('./data');
 const { scoreCandidates } = require('./bot');
 const { tileName, cardName } = require('./game');
@@ -57,7 +57,7 @@ ${opts}
 async function decide(g, pid) {
   const list = scoreCandidates(g, pid, 'normal').slice(0, 6);
   if (!list.length) return null;
-  const res = await zhipu.ask(describe(g, pid, list), 80, SYSTEM);
+  const res = await sharedAI.ask(describe(g, pid, list), 80, SYSTEM);
   const i = Number(res && res.pick);
   const pick = Number.isInteger(i) && list[i] ? list[i] : list[0];
   const say = String((res && res.say) || '')
@@ -67,4 +67,4 @@ async function decide(g, pid) {
   return { action: pick.a, say };
 }
 
-module.exports = { enabled: zhipu.enabled, decide, describe };
+module.exports = { enabled: sharedAI.enabled, decide, describe };

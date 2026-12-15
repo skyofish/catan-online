@@ -17,7 +17,7 @@ const fmtT = (s) => {
 const fmtN = (n) => (n >= 10000 ? (n / 1000).toFixed(n >= 100000 ? 0 : 1) + 'k' : String(Math.floor(n)));
 const COLORS = ['#e53935', '#1e88e5', '#fdd835', '#eceff1', '#43a047', '#ab47bc', '#ff7043', '#26c6da'];
 const DIFF_KEYS = ['easy', 'normal', 'hard', 'nightmare'];
-const BOT_TAG = { easy: '菜鸟电脑', normal: '老手电脑', hard: '大神电脑', ai: '智谱 AI' };
+const BOT_TAG = { easy: '菜鸟电脑', normal: '老手电脑', hard: '大神电脑', ai: 'AI 玩家' };
 
 takeHashSession();
 if (!getSession()) goToLogin();

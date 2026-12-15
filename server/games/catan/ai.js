@@ -1,5 +1,5 @@
 'use strict';
-// 智谱大模型 AI 玩家。
+// 共享大模型 AI 玩家。
 // 设计：程序先算好合法且排过序的候选项，模型只在关键决策上做选择（开局选点、每回合计划、强盗、交易应答），
 // 其余步骤（掷骰、弃牌、修路细节）沿用内置策略。任何错误或超时都回退到内置策略，保证对局不卡住。
 
@@ -11,14 +11,22 @@ const { vertexScore, roadScore } = require('./bot');
 // 另外支持 ZHIPU_BOT_ENABLED（显式设为 false 时关闭）、ZHIPU_API_URL（完整接口地址）、ZHIPU_TIMEOUT_SECONDS
 const env = (k) => (process.env[k] || '').trim();
 const apiUrl = env('ZHIPU_API_URL') || (env('ZHIPU_BASE_URL') ? env('ZHIPU_BASE_URL').replace(/\/$/, '') + '/chat/completions' : 'https://open.bigmodel.cn/api/paas/v4/chat/completions');
-const CFG = {
+// DeepSeek 密钥只发送至官方接口，不继承智谱的地址或语音配置。
+const deepseek = env('DEEPSEEK_API_KEY');
+const CFG = deepseek ? {
+  key: deepseek,
+  model: env('DEEPSEEK_MODEL') || 'deepseek-flash',
+  url: 'https://api.deepseek.com/chat/completions',
+  thinking: false,
+  timeout: Number(env('AI_TIMEOUT_MS')) || 8000,
+} : {
   key: /^(0|false|off|no)$/i.test(env('ZHIPU_BOT_ENABLED')) ? '' : env('ZHIPU_API_KEY'),
   model: env('ZHIPU_MODEL') || 'glm-4.7-flash',
   url: /\/chat\/completions$/.test(apiUrl) ? apiUrl : apiUrl.replace(/\/$/, '') + '/chat/completions',
   thinking: /^(1|true|on|enabled)$/i.test(env('ZHIPU_THINKING')),
   timeout: Number(env('AI_TIMEOUT_MS')) || (Number(env('ZHIPU_TIMEOUT_SECONDS')) || 0) * 1000 || 25000,
-  concurrency: Number(env('AI_CONCURRENCY')) || 3,
 };
+CFG.concurrency = Math.max(1, Number(env('AI_CONCURRENCY')) || 3);
 
 const stats = { calls: 0, errors: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, lastError: null, lastErrorAt: null };
 const enabled = () => !!CFG.key;
@@ -79,16 +87,21 @@ async function ask(user, maxTokens = 200, system = SYSTEM) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${CFG.key}` },
         body: JSON.stringify(body),
+        redirect: 'error',
         signal: AbortSignal.timeout(CFG.timeout),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error((data.error && data.error.message) || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const u = data.usage || {};
       stats.promptTokens += u.prompt_tokens || 0;
       stats.completionTokens += u.completion_tokens || 0;
-      stats.cachedTokens += (u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens) || 0;
+      stats.cachedTokens += u.prompt_cache_hit_tokens || (u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens) || 0;
       const msg = data.choices && data.choices[0] && data.choices[0].message;
-      return parseJSON(msg && msg.content);
+      try {
+        return parseJSON(msg && msg.content);
+      } catch {
+        throw new Error('模型未返回有效 JSON');
+      }
     } catch (e) {
       stats.errors++;
       stats.lastError = e.name === 'TimeoutError' ? '请求超时' : e.message;

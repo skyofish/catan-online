@@ -1,8 +1,8 @@
 'use strict';
-// 雾夜追猎的智谱 AI 玩家：与卡坦岛共用同一个智谱接口（并发、超时与用量统计都在 catan/ai.js）。
+// 雾夜追猎的AI 玩家：与卡坦岛共用同一个模型接口（并发、超时与用量统计都在 catan/ai.js）。
 // 实时游戏不适合每一步都问模型：模型每隔约 20 秒按局势定一次"侧重"并说一句台词，
 // 走位、翻窗、放板、出刀这些细节由内置的"大神"电脑按这个侧重来执行。出错或超时就保持原来的侧重。
-const zhipu = require('../catan/ai');
+const sharedAI = require('../catan/ai');
 const { RULES: R, SURVIVORS, HUNTERS } = require('./data');
 
 const SYSTEM = `你在玩非对称对抗游戏「雾夜追猎」：1名追猎者对4名求生者。只输出JSON，不要解释。
@@ -30,7 +30,7 @@ function describe(g, pid) {
 
 async function strategy(g, pid) {
   const p = g.P(pid);
-  const res = await zhipu.ask(describe(g, pid), 80, SYSTEM);
+  const res = await sharedAI.ask(describe(g, pid), 80, SYSTEM);
   const list = p.role === 'hunter' ? H_FOCUS : S_FOCUS;
   const focus = list.includes(res && res.focus) ? res.focus : list[0];
   const say = String((res && res.say) || '')
@@ -40,4 +40,4 @@ async function strategy(g, pid) {
   return { focus, weights: { [focus]: 1 }, say };
 }
 
-module.exports = { enabled: zhipu.enabled, strategy, describe };
+module.exports = { enabled: sharedAI.enabled, strategy, describe };

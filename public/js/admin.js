@@ -74,7 +74,7 @@ function renderAi(a) {
   const el = $('#ai-stats');
   if (!el || !a) return;
   if (!a.enabled) {
-    el.textContent = 'AI 玩家：未配置智谱 API Key';
+    el.textContent = 'AI 玩家：未配置 AI 密钥';
     return;
   }
   const total = a.promptTokens + a.completionTokens;

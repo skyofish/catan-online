@@ -1,8 +1,8 @@
 'use strict';
-// 猛鬼宿舍的智谱 AI 玩家：与卡坦岛共用同一个智谱接口（并发、超时与用量统计都在 catan/ai.js）。
+// 猛鬼宿舍的AI 玩家：与卡坦岛共用同一个模型接口（并发、超时与用量统计都在 catan/ai.js）。
 // 实时游戏不适合每一步都问模型，所以模型每隔约 20 秒定一次「侧重」（经济 / 防守 / 输出 / 均衡），
 // 具体买什么、放哪里仍由内置策略按这个侧重来算；模型还会顺便说一句台词。出错或超时就保持原来的侧重。
-const zhipu = require('../catan/ai');
+const sharedAI = require('../catan/ai');
 const { BUILD } = require('./config');
 const { candidates } = require('./bot');
 
@@ -40,7 +40,7 @@ function describe(g, pid) {
 }
 
 async function strategy(g, pid) {
-  const res = await zhipu.ask(describe(g, pid), 80, SYSTEM);
+  const res = await sharedAI.ask(describe(g, pid), 80, SYSTEM);
   const focus = FOCUS[res && res.focus] ? res.focus : 'bal';
   const say = String((res && res.say) || '')
     .replace(/[\u0000-\u001f<>]/g, '')
@@ -49,4 +49,4 @@ async function strategy(g, pid) {
   return { focus, weights: FOCUS[focus], say };
 }
 
-module.exports = { enabled: zhipu.enabled, strategy, FOCUS, describe };
+module.exports = { enabled: sharedAI.enabled, strategy, FOCUS, describe };

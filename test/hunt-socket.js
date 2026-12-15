@@ -105,7 +105,7 @@ const meOf = (c) => c.state.players.find((p) => p.id === c.you);
     a.send('role', { role: 'hunter' });
     await a.wait((m) => m.t === 'error' && /已经有追猎者/.test(m.d.msg) && a.msgs.filter((x) => x.t === 'error').length >= 2);
     a.send('addBot', { level: 'ai', role: 'survivor' });
-    await a.wait((m) => m.t === 'error' && /智谱/.test(m.d.msg));
+    await a.wait((m) => m.t === 'error' && /AI 密钥/.test(m.d.msg));
     // 在卡坦岛页面的小雷也能收到邀请，并拒绝
     const cCatan = await login('C', sC, '/catan/ws');
     a.send('online');

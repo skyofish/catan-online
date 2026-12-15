@@ -39,7 +39,7 @@ const TUTORIAL = {
 
 module.exports = function createBrass(platform) {
   const { db, userConns, requireUser } = platform;
-  console.log(ai.enabled() ? '伯明翰 AI 玩家：智谱（与卡坦岛共用配置）' : '伯明翰 AI 玩家：未配置（只有内置电脑）');
+  console.log(ai.enabled() ? '伯明翰 AI 玩家：已启用（与卡坦岛共用配置）' : '伯明翰 AI 玩家：未配置（只有内置电脑）');
 
   // ======================= 语音（与卡坦岛相同：声网或 WebRTC 点对点） =======================
   function iceServers(userId) {
@@ -614,7 +614,7 @@ module.exports = function createBrass(platform) {
       if (room.game) throw new Error('游戏已开始');
       if (room.players.length >= MAX_PLAYERS) throw new Error('房间已满（最多 4 人）');
       const level = ['easy', 'normal', 'hard', 'ai'].includes(d.level) ? d.level : 'normal';
-      if (level === 'ai' && !ai.enabled()) throw new Error('服务器还没有配置智谱 API Key');
+      if (level === 'ai' && !ai.enabled()) throw new Error('服务器还没有配置 AI 密钥');
       const p = addBotTo(room, level);
       systemChat(room, `${p.name}（${LEVEL_TAG[level]}）加入了`);
       broadcast(room);

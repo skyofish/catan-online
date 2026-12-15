@@ -198,7 +198,7 @@ async function playUntil(clients, cond, ms = 120000) {
     a.send('addBot', { level: 'hard' });
     await a.wait((m) => m.t === 'room' && a.room.players.length === 2);
     a.send('addBot', { level: 'ai' });
-    await a.wait((m) => m.t === 'error' && /智谱/.test(m.d.msg));
+    await a.wait((m) => m.t === 'error' && /AI 密钥/.test(m.d.msg));
     const cCatan = await login('C', sC, '/catan/ws');
     a.send('online');
     const ol = (await a.wait((m) => m.t === 'online' && m.d.some((u) => u.username === '小雷'))).d;

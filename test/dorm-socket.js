@@ -118,7 +118,7 @@ async function claimAny(c, order = [0, 4, 1, 5, 2, 6, 3, 7]) {
     a.send('addBot', { level: 'easy' });
     await a.wait((m) => m.t === 'room' && m.room === undefined && a.room.players.length === 3);
     a.send('addBot', { level: 'ai' });
-    await a.wait((m) => m.t === 'error' && /智谱/.test(m.d.msg));
+    await a.wait((m) => m.t === 'error' && /AI 密钥/.test(m.d.msg));
     // 在卡坦岛页面的小雷也能收到猛鬼宿舍的邀请，并拒绝
     const cCatan = await login('C', sC, '/catan/ws');
     a.send('online');

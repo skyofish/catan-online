@@ -537,7 +537,7 @@ module.exports = function createHunt(platform) {
       const { room } = ctx(conn, true);
       if (room.game) throw new Error('游戏已开始');
       const level = ['easy', 'normal', 'hard', 'ai'].includes(d.level) ? d.level : 'normal';
-      if (level === 'ai' && !ai.enabled()) throw new Error('服务器还没有配置智谱 API Key');
+      if (level === 'ai' && !ai.enabled()) throw new Error('服务器还没有配置 AI 密钥');
       const role = d.role === 'hunter' ? 'hunter' : 'survivor';
       if (!seatFree(room, role)) throw new Error(role === 'hunter' ? '已经有追猎者了' : '求生者已满');
       const bot = makeBot(room, role, level);

@@ -458,7 +458,7 @@ module.exports = function createDorm(platform) {
       if (room.game) throw new Error('游戏已开始');
       if (room.players.length >= MAX_PLAYERS) throw new Error('房间已满');
       const level = ['easy', 'normal', 'hard', 'ai'].includes(d.level) ? d.level : 'normal';
-      if (level === 'ai' && !ai.enabled()) throw new Error('服务器还没有配置智谱 API Key');
+      if (level === 'ai' && !ai.enabled()) throw new Error('服务器还没有配置 AI 密钥');
       const used = new Set(room.players.map((x) => x.color));
       const usedNames = new Set(room.players.map((x) => x.name));
       const prefix = level === 'ai' ? '🧠 ' : '🤖 ';

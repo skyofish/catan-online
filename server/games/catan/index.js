@@ -33,7 +33,7 @@ const BOT_NAMES = ['阿尔法', '贝塔', '伽马', '德尔塔', '艾普西隆',
  */
 module.exports = function createCatan(platform) {
   const { db, userConns, HttpError, requireUser } = platform;
-  console.log(ai.enabled() ? `卡坦岛 AI 玩家：智谱 ${ai.CFG.model}${ai.CFG.thinking ? '（深度思考）' : ''}` : '卡坦岛 AI 玩家：未配置（只有内置电脑）');
+  console.log(ai.enabled() ? `卡坦岛 AI 玩家：${ai.CFG.model}${ai.CFG.thinking ? '（深度思考）' : ''}` : '卡坦岛 AI 玩家：未配置（只有内置电脑）');
   console.log(AGORA_APP_ID ? `卡坦岛语音：声网 Agora${AGORA_APP_CERTIFICATE ? '（Token 鉴权）' : '（仅 App ID，测试模式）'}` : '卡坦岛语音：内置 WebRTC 点对点');
 
   // ======================= 语音（WebRTC 信令） =======================
@@ -348,7 +348,7 @@ module.exports = function createCatan(platform) {
     return r;
   }
 
-  // 智谱 AI 走一步：模型给出的动作不合法时依次尝试计划中的下一个，最后回退到内置策略
+  // AI 玩家走一步：模型给出的动作不合法时依次尝试计划中的下一个，最后回退到内置策略
   async function aiStep(room, g, p) {
     room.aiMem = room.aiMem || new Map();
     const mem = room.aiMem.get(p.id) || {};
@@ -653,7 +653,7 @@ module.exports = function createCatan(platform) {
       if (room.game) throw new Error('游戏已开始');
       if (room.players.length >= LAYOUTS[room.size].maxPlayers) throw new Error('房间已满');
       const wantAi = !!d.ai;
-      if (wantAi && !ai.enabled()) throw new Error('服务器还没有配置智谱 API Key');
+      if (wantAi && !ai.enabled()) throw new Error('服务器还没有配置 AI 密钥');
       const used = new Set(room.players.map((x) => x.color));
       const usedNames = new Set(room.players.map((x) => x.name));
       const prefix = wantAi ? '🧠 ' : '🤖 ';
