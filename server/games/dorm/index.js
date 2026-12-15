@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const { DormGame } = require('./sim');
 const { botAction } = require('./bot');
 const ai = require('./ai');
+const { realtimeEfforts: efforts, validateEffort } = require('../catan/ai');
 const { DIFFICULTY, DIFF_KEYS, BOT_LEVELS, ROOMS, publicConfig } = require('./config');
 
 const TICK_MS = 100;
@@ -87,10 +88,12 @@ module.exports = function createDorm(platform) {
         color: p.color,
         isBot: p.isBot,
         bot: p.isBot ? p.botLevel : null,
+        effort: p.botLevel === 'ai' && efforts.length ? p.effort || 'off' : null,
         autoBot: p.autoBot,
         connected: p.isBot || p.conns.size > 0,
       })),
       aiAvailable: ai.enabled(),
+      aiEfforts: efforts,
       spectators: room.spectators.size,
     };
   }
@@ -177,7 +180,7 @@ module.exports = function createDorm(platform) {
     if (p.aiBusy || (p.aiAt && g.t - p.aiAt < AI_EVERY_S)) return;
     p.aiBusy = true;
     p.aiAt = g.t;
-    ai.strategy(g, p.id)
+    ai.strategy(g, p.id, p.effort)
       .then((plan) => {
         if (room.game !== g || g.phase === 'ended') return;
         const changed = !p.aiPlan || p.aiPlan.focus !== plan.focus;
@@ -459,12 +462,13 @@ module.exports = function createDorm(platform) {
       if (room.players.length >= MAX_PLAYERS) throw new Error('房间已满');
       const level = ['easy', 'normal', 'hard', 'ai'].includes(d.level) ? d.level : 'normal';
       if (level === 'ai' && !ai.enabled()) throw new Error('服务器还没有配置 AI 密钥');
+      const effort = level === 'ai' ? validateEffort(d.effort, true) : undefined;
       const used = new Set(room.players.map((x) => x.color));
       const usedNames = new Set(room.players.map((x) => x.name));
       const prefix = level === 'ai' ? '🧠 ' : '🤖 ';
       const pool = level === 'ai' ? AI_NAMES : BOT_NAMES;
       const base = pool.find((n) => !usedNames.has(prefix + n)) || 'Bot';
-      room.players.push({ id: rid(6), userId: null, name: prefix + base, color: COLORS.find((c) => !used.has(c)), isBot: true, botLevel: level, autoBot: false, conns: new Set() });
+      room.players.push({ id: rid(6), userId: null, name: prefix + base, color: COLORS.find((c) => !used.has(c)), isBot: true, botLevel: level, effort, autoBot: false, conns: new Set() });
       systemChat(room, `${prefix}${base}（${BOT_TAG[level]}）加入了`);
       broadcastRoom(room);
     },

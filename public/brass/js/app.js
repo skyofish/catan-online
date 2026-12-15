@@ -1,3 +1,4 @@
+import { addBot, aiTag } from '/js/ai-effort.js';
 import { sound } from './audio.js';
 import { BoardView, IND_NAME, ROMAN, REGION_COLOR, MERCHANT_TYPE, isLight } from './board.js';
 import * as fx from './fx.js';
@@ -428,7 +429,7 @@ function renderLobby() {
     S.seenSlots.add(p.id);
     slots.push(`<li class="slot ${p.id === S.you ? 'me' : ''} ${p.connected ? '' : 'off'} ${isNew ? 'new' : ''}" data-pid="${p.id}">
       <span class="chip" style="--pc:${p.color}"></span>
-      <span class="pn">${esc(p.name)}${p.id === r.host ? '<em class="tag host">房主</em>' : ''}${p.id === S.you ? '<em class="tag">你</em>' : ''}${p.isBot ? `<em class="tag ${p.bot === 'ai' ? 'ai' : ''}">${LEVEL_TAG[p.bot] || '电脑'}</em>` : ''}${p.connected ? '' : '<em class="tag off">离线</em>'}<span class="vmic" title="麦克风已打开"></span></span>
+      <span class="pn">${esc(p.name)}${p.id === r.host ? '<em class="tag host">房主</em>' : ''}${p.id === S.you ? '<em class="tag">你</em>' : ''}${p.isBot ? `<em class="tag ${p.bot === 'ai' ? 'ai' : ''}">${p.bot === 'ai' ? aiTag(p) : LEVEL_TAG[p.bot] || '电脑'}</em>` : ''}${p.connected ? '' : '<em class="tag off">离线</em>'}<span class="vmic" title="麦克风已打开"></span></span>
       ${isHost && p.id !== r.host ? `<button class="mini ghost" data-kick="${p.id}">移出</button>` : ''}</li>`);
   }
   $('#lobby-players').innerHTML = slots.join('');
@@ -461,7 +462,7 @@ function initLobby() {
     toast('邀请链接已复制');
     sound.play('coins', 2);
   });
-  $$('#bot-row [data-bot]').forEach((b) => b.addEventListener('click', () => (sound.play('click'), send('addBot', { level: b.dataset.bot }))));
+  $$('#bot-row [data-bot]').forEach((b) => b.addEventListener('click', () => (sound.play('click'), addBot(S, send, { level: b.dataset.bot }))));
   $('#btn-start').addEventListener('click', () => (sound.unlock(), send('start')));
   $('#btn-leave-lobby').addEventListener('click', () => send('leave'));
   $('#lobby-intro').addEventListener('change', (e) => send('settings', { intro: e.target.checked }));
@@ -548,7 +549,7 @@ function renderPlayers() {
           <span class="ord" title="本轮行动顺序">${i + 1}</span>
           <span class="chip"></span>
           <span class="pl-name">${esc(p.name)}</span><span class="vmic" title="麦克风已打开"></span>
-          ${room.isBot ? `<em class="tag ${room.bot === 'ai' ? 'ai' : ''}">${LEVEL_TAG[room.bot] || '电脑'}</em>` : ''}${S.room.thinking === p.id ? '<em class="tag thinking">思考中</em>' : ''}${room.autoBot ? '<em class="tag off">代管</em>' : ''}${room.connected === false && !room.autoBot ? '<em class="tag off">离线</em>' : ''}
+          ${room.isBot ? `<em class="tag ${room.bot === 'ai' ? 'ai' : ''}">${room.bot === 'ai' ? aiTag(room) : LEVEL_TAG[room.bot] || '电脑'}</em>` : ''}${S.room.thinking === p.id ? '<em class="tag thinking">思考中</em>' : ''}${room.autoBot ? '<em class="tag off">代管</em>' : ''}${room.connected === false && !room.autoBot ? '<em class="tag off">离线</em>' : ''}
           <span class="vp" title="胜利分">${p.vp}<small>分</small></span>
         </div>
         <div class="pl-stats">

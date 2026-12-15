@@ -1,3 +1,4 @@
+import { addBot, aiTag } from '/js/ai-effort.js';
 import { sound } from './audio.js';
 import { BoardView, RES_LIST, RES_NAME, TERRAIN_NAME } from './board.js';
 import * as fx from './fx.js';
@@ -479,7 +480,7 @@ function renderLobby() {
     S.seenSlots.add(p.id);
     slots.push(`<li class="slot ${p.id === S.you ? 'me' : ''} ${p.connected ? '' : 'off'} ${isNew ? 'new' : ''}" data-pid="${p.id}">
       <span class="chip" style="--pc:${p.color}"></span>
-      <span class="pn">${esc(p.name)}${p.id === r.host ? '<em class="tag host">房主</em>' : ''}${p.id === S.you ? '<em class="tag">你</em>' : ''}${p.ai ? '<em class="tag ai">AI</em>' : p.isBot ? '<em class="tag">电脑</em>' : ''}${p.connected ? '' : '<em class="tag off">离线</em>'}<span class="vmic" title="麦克风已打开"></span></span>
+      <span class="pn">${esc(p.name)}${p.id === r.host ? '<em class="tag host">房主</em>' : ''}${p.id === S.you ? '<em class="tag">你</em>' : ''}${p.ai ? `<em class="tag ai">${aiTag(p)}</em>` : p.isBot ? '<em class="tag">电脑</em>' : ''}${p.connected ? '' : '<em class="tag off">离线</em>'}<span class="vmic" title="麦克风已打开"></span></span>
       ${isHost && p.id !== r.host ? `<button class="mini ghost" data-kick="${p.id}" aria-label="移出 ${esc(p.name)}">移出</button>` : ''}
     </li>`);
   }
@@ -524,7 +525,7 @@ function initLobby() {
   });
   $('#btn-addai').addEventListener('click', () => {
     sound.play('click');
-    send('addBot', { ai: true });
+    addBot(S, send, { ai: true });
   });
   $('#btn-start').addEventListener('click', () => {
     sound.unlock();
@@ -667,7 +668,7 @@ function renderPlayers() {
         <div class="pl-top">
           <span class="chip"></span>
           <span class="pl-name">${esc(p.name)}</span><span class="vmic" title="麦克风已打开"></span>
-          ${room.ai ? '<em class="tag ai">AI</em>' : room.isBot ? '<em class="tag">电脑</em>' : ''}${S.room.thinking === p.id ? '<em class="tag thinking">思考中</em>' : ''}${room.autoBot ? '<em class="tag off">代管</em>' : ''}${room.connected === false && !room.autoBot ? '<em class="tag off">离线</em>' : ''}
+          ${room.ai ? `<em class="tag ai">${aiTag(room)}</em>` : room.isBot ? '<em class="tag">电脑</em>' : ''}${S.room.thinking === p.id ? '<em class="tag thinking">思考中</em>' : ''}${room.autoBot ? '<em class="tag off">代管</em>' : ''}${room.connected === false && !room.autoBot ? '<em class="tag off">离线</em>' : ''}
           <span class="vp" title="胜利点">${p.vp}<small>分</small></span>
         </div>
         <div class="pl-stats">

@@ -54,10 +54,10 @@ ${opts}
 回答{"pick":序号,"say":"不超过14个字的台词"}`;
 }
 
-async function decide(g, pid) {
+async function decide(g, pid, effort) {
   const list = scoreCandidates(g, pid, 'normal').slice(0, 6);
   if (!list.length) return null;
-  const res = await sharedAI.ask(describe(g, pid, list), 80, SYSTEM);
+  const res = await sharedAI.ask(describe(g, pid, list), 80, SYSTEM, effort);
   const i = Number(res && res.pick);
   const pick = Number.isInteger(i) && list[i] ? list[i] : list[0];
   const say = String((res && res.say) || '')

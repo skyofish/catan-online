@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const { HuntGame } = require('./sim');
 const { botTick } = require('./bot');
 const ai = require('./ai');
+const { realtimeEfforts: efforts, validateEffort } = require('../catan/ai');
 const { RULES, SURVIVORS, HUNTERS, MAP_KEYS, MAP_INFO, publicConfig } = require('./data');
 
 const TICK_MS = 50;
@@ -87,10 +88,12 @@ module.exports = function createHunt(platform) {
         char: p.char,
         isBot: p.isBot,
         bot: p.isBot ? p.botLevel : null,
+        effort: p.botLevel === 'ai' && efforts.length ? p.effort || 'off' : null,
         autoBot: p.autoBot,
         connected: p.isBot || p.conns.size > 0,
       })),
       aiAvailable: ai.enabled(),
+      aiEfforts: efforts,
       spectators: room.spectators.size,
     };
   }
@@ -223,7 +226,7 @@ module.exports = function createHunt(platform) {
     if (p.aiBusy || (p.aiAt && g.t - p.aiAt < AI_EVERY_S)) return;
     p.aiBusy = true;
     p.aiAt = g.t;
-    ai.strategy(g, p.id)
+    ai.strategy(g, p.id, p.effort)
       .then((plan) => {
         if (room.game !== g || g.phase === 'ended') return;
         const changed = !p.aiPlan || p.aiPlan.focus !== plan.focus;
@@ -300,12 +303,12 @@ module.exports = function createHunt(platform) {
     const free = SURV_KEYS.filter((k) => !used.has(k));
     return free.length ? free[crypto.randomInt(free.length)] : SURV_KEYS[0];
   }
-  function makeBot(room, role, level) {
+  function makeBot(room, role, level, effort) {
     const usedNames = new Set(room.players.map((x) => x.name));
     const prefix = level === 'ai' ? '🧠 ' : '🤖 ';
     const pool = level === 'ai' ? AI_NAMES : BOT_NAMES;
     const base = pool.find((n) => !usedNames.has(prefix + n)) || 'Bot';
-    const bot = { id: rid(6), userId: null, name: prefix + base, color: freeColor(room), role, char: freeChar(room, role), isBot: true, botLevel: level, autoBot: false, conns: new Set() };
+    const bot = { id: rid(6), userId: null, name: prefix + base, color: freeColor(room), role, char: freeChar(room, role), isBot: true, botLevel: level, effort, autoBot: false, conns: new Set() };
     room.players.push(bot);
     return bot;
   }
@@ -538,9 +541,10 @@ module.exports = function createHunt(platform) {
       if (room.game) throw new Error('游戏已开始');
       const level = ['easy', 'normal', 'hard', 'ai'].includes(d.level) ? d.level : 'normal';
       if (level === 'ai' && !ai.enabled()) throw new Error('服务器还没有配置 AI 密钥');
+      const effort = level === 'ai' ? validateEffort(d.effort, true) : undefined;
       const role = d.role === 'hunter' ? 'hunter' : 'survivor';
       if (!seatFree(room, role)) throw new Error(role === 'hunter' ? '已经有追猎者了' : '求生者已满');
-      const bot = makeBot(room, role, level);
+      const bot = makeBot(room, role, level, effort);
       systemChat(room, `${bot.name}（${BOT_TAG[level]}${role === 'hunter' ? '追猎者' : '求生者'}）加入了`);
       broadcastRoom(room);
     },

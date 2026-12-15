@@ -28,6 +28,20 @@ const CFG = deepseek ? {
 };
 CFG.concurrency = Math.max(1, Number(env('AI_CONCURRENCY')) || 3);
 
+// 档位保存在座位上。旧客户端、旧存档和非 DeepSeek 配置均沿用默认模式。
+const budgets = {
+  low: { tokens: 1024, timeout: 12000 },
+  high: { tokens: 2048, timeout: 20000 },
+  max: { tokens: 4096, timeout: 30000 },
+};
+const efforts = deepseek ? ['off', ...Object.keys(budgets)] : [];
+const realtimeEfforts = efforts.filter(key => key === 'off' || key === 'low');
+function validateEffort(value, realtime = false) {
+  if (value == null || value === 'off') return 'off';
+  if (!(realtime ? realtimeEfforts : efforts).includes(value)) throw new Error('当前游戏不支持该 AI 推理档位');
+  return value;
+}
+
 const stats = { calls: 0, errors: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, lastError: null, lastErrorAt: null };
 const enabled = () => !!CFG.key;
 const publicStats = () => ({ enabled: enabled(), model: CFG.model, thinking: CFG.thinking, ...stats });
@@ -68,7 +82,10 @@ function parseJSON(text) {
 }
 
 // system 默认为卡坦岛的提示词；其他游戏（如猛鬼宿舍）可传入自己的提示词，共用同一套并发控制与用量统计
-async function ask(user, maxTokens = 200, system = SYSTEM) {
+async function ask(user, maxTokens = 200, system = SYSTEM, effort = 'off') {
+  const budget = deepseek && budgets[validateEffort(effort)];
+  const thinking = CFG.thinking || !!budget;
+  const timeout = Number(env('AI_TIMEOUT_MS')) || budget?.timeout || CFG.timeout;
   return slot(async () => {
     stats.calls++;
     const body = {
@@ -77,10 +94,10 @@ async function ask(user, maxTokens = 200, system = SYSTEM) {
         { role: 'system', content: system },
         { role: 'user', content: user },
       ],
-      temperature: 0.3,
-      max_tokens: CFG.thinking ? 4096 : maxTokens,
+      ...(budget ? { reasoning_effort: effort } : { temperature: 0.3 }),
+      max_tokens: budget?.tokens || (CFG.thinking ? 4096 : maxTokens),
       response_format: { type: 'json_object' },
-      thinking: { type: CFG.thinking ? 'enabled' : 'disabled' },
+      thinking: { type: thinking ? 'enabled' : 'disabled' },
     };
     try {
       const res = await fetch(CFG.url, {
@@ -88,7 +105,7 @@ async function ask(user, maxTokens = 200, system = SYSTEM) {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${CFG.key}` },
         body: JSON.stringify(body),
         redirect: 'error',
-        signal: AbortSignal.timeout(CFG.timeout),
+        signal: AbortSignal.timeout(timeout),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -176,7 +193,7 @@ const top = (list, score, n) =>
     .slice(0, n);
 
 // ---------------- 各类决策 ----------------
-async function setupSettlement(g, pid) {
+async function setupSettlement(g, pid, effort) {
   const p = g.P(pid);
   const cands = top(g.legalSettlements(pid, true), (v) => vertexScore(g, v, pid), 8);
   if (!cands.length) return null;
@@ -193,7 +210,7 @@ async function setupSettlement(g, pid) {
   ]
     .filter(Boolean)
     .join('\n');
-  const r = await ask(prompt, 40);
+  const r = await ask(prompt, 40, SYSTEM, effort);
   const v = Number(String(r.v).replace(/\D/g, ''));
   void p;
   return cands.some((c) => c.x === v) ? { type: 'settlement', vertex: v } : null;
@@ -217,7 +234,7 @@ function robberCandidates(g, pid) {
   );
 }
 
-async function robber(g, pid, mem) {
+async function robber(g, pid, mem, effort) {
   const cands = robberCandidates(g, pid);
   const desc = (t) => {
     const hit = {};
@@ -232,7 +249,7 @@ async function robber(g, pid, mem) {
     return `t${t.id}:${tileText(g, t)} 影响:${who.join(' ') || '无人'}`;
   };
   const prompt = [header(g, pid), '移动强盗到一个地块，并从该地块旁的对手中偷1张牌。候选:', ...cands.map((c) => desc(c.x)), '回复{"t":编号数字,"s":"要偷的玩家名"}'].join('\n');
-  const r = await ask(prompt, 60);
+  const r = await ask(prompt, 60, SYSTEM, effort);
   const t = Number(String(r.t).replace(/\D/g, ''));
   if (!cands.some((c) => c.x.id === t)) return null;
   mem.stealName = typeof r.s === 'string' ? r.s : null;
@@ -246,13 +263,13 @@ function steal(g, pid, mem) {
   return want ? { type: 'steal', victim: want } : null;
 }
 
-async function tradeResponse(g, pid) {
+async function tradeResponse(g, pid, effort) {
   const t = g.trade;
   const p = g.P(pid);
   if (!hasRes(p.res, t.get)) return { type: 'respondTrade', id: t.id, accept: false };
   const from = g.P(t.from);
   const prompt = [header(g, pid), `${from.name}(${g.vp(from, false)}分)提议交易：你得到${resText(t.give)}，你付出${resText(t.get)}。`, `你建城市${lack(p, COST.city)}，建村庄${lack(p, COST.settlement)}，买卡${lack(p, COST.dev)}。`, '回复{"ok":true或false}'].join('\n');
-  const r = await ask(prompt, 30);
+  const r = await ask(prompt, 30, SYSTEM, effort);
   return { type: 'respondTrade', id: t.id, accept: r.ok === true || r.ok === 'true' };
 }
 
@@ -276,7 +293,7 @@ function roadTargets(g, pid) {
   });
 }
 
-async function turnPlan(g, pid) {
+async function turnPlan(g, pid, effort) {
   const p = g.P(pid);
   const cities = p.pieces.city ? top(g.legalCities(pid), (v) => vertexScore(g, v, null), 4) : [];
   const sets = p.pieces.settlement ? top(g.legalSettlements(pid), (v) => vertexScore(g, v, pid), 4) : [];
@@ -295,7 +312,7 @@ async function turnPlan(g, pid) {
     '按顺序列出本回合要做的事，资源不足的会被跳过。格式:["城",v]["村",v]["路",e]["卡"]["换",给出资源,换取资源,次数]["骑士"]["丰收",资源,资源]["垄断",资源]["修路"]，资源用木砖羊麦矿。',
     '回复{"a":[...]}，不需要写结束回合。',
   ];
-  const r = await ask(lines.join('\n'), 160);
+  const r = await ask(lines.join('\n'), 160, SYSTEM, effort);
   return Array.isArray(r.a) ? r.a.slice(0, 12).map(toAction).filter(Boolean) : [];
 }
 
@@ -327,22 +344,22 @@ function toAction(a) {
 }
 
 // 给出下一个动作；返回 null 表示这一步交给内置策略
-async function decide(g, pid, mem, onAsk = () => {}) {
+async function decide(g, pid, mem, onAsk = () => {}, effort) {
   if (g.trade && g.trade.from !== pid && g.trade.responses[pid] === 'pending') {
     if (!hasRes(g.P(pid).res, g.trade.get)) return { type: 'respondTrade', id: g.trade.id, accept: false };
     onAsk();
-    return tradeResponse(g, pid);
+    return tradeResponse(g, pid, effort);
   }
   if (!g.activePlayers().includes(pid)) return null;
   if (g.phase === 'setup') {
     if (g.sub !== 'settlement') return null;
     onAsk();
-    return setupSettlement(g, pid);
+    return setupSettlement(g, pid, effort);
   }
   switch (g.sub) {
     case 'robber':
       onAsk();
-      return robber(g, pid, mem);
+      return robber(g, pid, mem, effort);
     case 'steal':
       return steal(g, pid, mem);
     case 'main': {
@@ -351,7 +368,7 @@ async function decide(g, pid, mem, onAsk = () => {}) {
         mem.planKey = key;
         mem.queue = null;
         onAsk();
-        mem.queue = await turnPlan(g, pid);
+        mem.queue = await turnPlan(g, pid, effort);
       }
       if (!mem.queue) return null;
       if (mem.queue.length) return mem.queue.shift();
@@ -361,4 +378,4 @@ async function decide(g, pid, mem, onAsk = () => {}) {
   return null;
 }
 
-module.exports = { enabled, decide, publicStats, ask, CFG, SYSTEM };
+module.exports = { efforts, realtimeEfforts, validateEffort, enabled, decide, publicStats, ask, CFG, SYSTEM };

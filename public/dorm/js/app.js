@@ -1,3 +1,4 @@
+import { addBot, aiTag } from '/js/ai-effort.js';
 // 猛鬼宿舍：界面、网络、对局 HUD 与事件编排。
 import { getSession, takeHashSession, api, upgradeToHttps, goToLogin, wsUrl } from '/js/session.js';
 import { initFullscreen } from '/js/fullscreen.js';
@@ -258,7 +259,7 @@ function showLobby() {
       slots.push('<li class="slot empty">空床位</li>');
       continue;
     }
-    const tag = p.isBot ? BOT_TAG[p.bot] : p.autoBot ? '电脑代管' : p.connected ? '' : '离线';
+    const tag = p.isBot ? (p.bot === 'ai' ? aiTag(p) : BOT_TAG[p.bot]) : p.autoBot ? '电脑代管' : p.connected ? '' : '离线';
     slots.push(`<li class="slot ${p.id === S.you ? 'me' : ''} ${p.connected ? '' : 'off'}" data-pid="${p.id}">
       <span class="dot" style="color:${p.color}"></span><span class="nm">${esc(p.name)} ${tag ? `<small>${tag}</small>` : ''}</span>
       ${p.id === r.host ? '<span class="host">房主</span>' : ''}
@@ -872,7 +873,7 @@ function renderPlayers() {
     .map((p) => {
       const dead = g && p.alive === false;
       const room = p.room !== null && p.room !== undefined ? `${p.room + 1} 号房` : '未入住';
-      const tag = p.isBot ? BOT_TAG[p.bot] : p.autoBot ? '电脑代管' : p.connected ? '' : '离线';
+      const tag = p.isBot ? (p.bot === 'ai' ? aiTag(p) : BOT_TAG[p.bot]) : p.autoBot ? '电脑代管' : p.connected ? '' : '离线';
       return `<li class="${dead ? 'dead' : ''}"><span class="dot" style="background:${p.color}"></span><span class="nm">${esc(p.name)}${p.id === S.you ? '（你）' : ''}</span><small>${tag ? tag + ' · ' : ''}${room}</small></li>`;
     })
     .join('');
@@ -1046,7 +1047,7 @@ $('#lobby-code').addEventListener('click', async () => {
     toast(link);
   }
 });
-$$('[data-bot]').forEach((b) => b.addEventListener('click', () => send('addBot', { level: b.dataset.bot })));
+$$('[data-bot]').forEach((b) => b.addEventListener('click', () => addBot(S, send, { level: b.dataset.bot })));
 $('#btn-start').addEventListener('click', () => {
   sound.unlock();
   send('start');

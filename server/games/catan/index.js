@@ -6,6 +6,7 @@ const { Game } = require('./game');
 const { LAYOUTS, generateBoard } = require('./board');
 const { botAction } = require('./bot');
 const ai = require('./ai');
+const { efforts, validateEffort } = ai;
 const { RtcTokenBuilder, Role: AgoraRole } = require('./vendor/agora/src/RtcTokenBuilder2');
 
 const BOT_DELAY = Number(process.env.BOT_DELAY_MS) || 900;
@@ -131,7 +132,7 @@ module.exports = function createCatan(platform) {
       gameId: room.gameId,
       recorded: !!room.recorded,
       lastActive: room.lastActive,
-      players: room.players.map((p) => ({ id: p.id, userId: p.userId, name: p.name, color: p.color, isBot: p.isBot, ai: !!p.ai, autoBot: p.autoBot })),
+      players: room.players.map((p) => ({ id: p.id, userId: p.userId, name: p.name, color: p.color, isBot: p.isBot, ai: !!p.ai, effort: p.effort, autoBot: p.autoBot })),
       game: room.game ? room.game.toJSON() : null,
       board: room.game ? null : room.board,
       boardId: room.game ? null : room.boardId,
@@ -265,11 +266,13 @@ module.exports = function createCatan(platform) {
         color: p.color,
         isBot: p.isBot,
         ai: !!p.ai,
+        effort: p.ai && efforts.length ? p.effort || 'off' : null,
         autoBot: p.autoBot,
         connected: p.isBot || p.conns.size > 0,
       })),
       thinking: room.aiThinking || null,
       aiAvailable: ai.enabled(),
+      aiEfforts: efforts,
       spectators: room.spectators.size,
     };
   }
@@ -364,7 +367,7 @@ module.exports = function createCatan(platform) {
               room.aiThinking = p.id;
               broadcast(room);
             }
-          });
+          }, p.effort);
         } catch (e) {
           a = null;
         }
@@ -654,12 +657,13 @@ module.exports = function createCatan(platform) {
       if (room.players.length >= LAYOUTS[room.size].maxPlayers) throw new Error('房间已满');
       const wantAi = !!d.ai;
       if (wantAi && !ai.enabled()) throw new Error('服务器还没有配置 AI 密钥');
+      const effort = wantAi ? validateEffort(d.effort) : undefined;
       const used = new Set(room.players.map((x) => x.color));
       const usedNames = new Set(room.players.map((x) => x.name));
       const prefix = wantAi ? '🧠 ' : '🤖 ';
       const pool = wantAi ? AI_NAMES : BOT_NAMES;
       const name = prefix + (pool.find((n) => !usedNames.has(prefix + n)) || (wantAi ? 'AI' : 'Bot'));
-      room.players.push({ id: rid(6), userId: null, name, color: COLORS.find((c) => !used.has(c)), isBot: true, ai: wantAi, autoBot: false, conns: new Set() });
+      room.players.push({ id: rid(6), userId: null, name, color: COLORS.find((c) => !used.has(c)), isBot: true, ai: wantAi, effort, autoBot: false, conns: new Set() });
       broadcast(room);
     },
 

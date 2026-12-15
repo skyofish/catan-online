@@ -24,6 +24,18 @@ async function run() {
   };
   assert.ok(g.act(pid, await ai.decide(g, pid, {})).ok);
   assert.equal(ai.publicStats().cachedTokens, 128);
+  const requests = [];
+  global.fetch = async (_, init) => {
+    const body = JSON.parse(init.body);
+    requests.push([body.thinking.type, body.reasoning_effort, body.max_tokens]);
+    return Response.json({ choices: [{ message: { content: '{}' } }] });
+  };
+  await Promise.all(['low', 'max', 'high', 'off'].map(mode => ai.ask('test', 80, ai.SYSTEM, mode)));
+  assert.deepEqual(requests, [['enabled', 'low', 1024], ['enabled', 'max', 4096],
+    ['enabled', 'high', 2048], ['disabled', undefined, 80]]);
+  assert.throws(() => ai.validateEffort('max', true), /档位/);
+  assert.throws(() => ai.validateEffort('medium'), /档位/);
+  assert.equal(ai.validateEffort(undefined), 'off');
   global.fetch = async () => Response.json({error:{message:'fake-secret'}}, {status:429});
   await assert.rejects(ai.ask('test'), /HTTP 429/);
   assert.ok(!JSON.stringify(ai.publicStats()).includes('fake-secret'));

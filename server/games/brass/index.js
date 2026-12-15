@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const { BrassGame } = require('./game');
 const { botAction } = require('./bot');
 const ai = require('./ai');
+const { efforts, validateEffort } = require('../catan/ai');
 const { RtcTokenBuilder, Role: AgoraRole } = require('../catan/vendor/agora/src/RtcTokenBuilder2');
 
 const BOT_DELAY = Number(process.env.BRASS_BOT_DELAY_MS) || Number(process.env.BOT_DELAY_MS) || 1300;
@@ -126,7 +127,7 @@ module.exports = function createBrass(platform) {
       chat: room.chat.slice(-60),
       gameId: room.gameId,
       recorded: !!room.recorded,
-      players: room.players.map((p) => ({ id: p.id, userId: p.userId, name: p.name, color: p.color, isBot: p.isBot, botLevel: p.botLevel || null, autoBot: p.autoBot })),
+      players: room.players.map((p) => ({ id: p.id, userId: p.userId, name: p.name, color: p.color, isBot: p.isBot, botLevel: p.botLevel || null, effort: p.effort, autoBot: p.autoBot })),
       game: room.game ? room.game.toJSON() : null,
     };
   }
@@ -235,11 +236,13 @@ module.exports = function createBrass(platform) {
         color: p.color,
         isBot: p.isBot,
         bot: p.isBot ? p.botLevel : null,
+        effort: p.botLevel === 'ai' && efforts.length ? p.effort || 'off' : null,
         autoBot: p.autoBot,
         connected: p.isBot || p.conns.size > 0,
       })),
       thinking: room.aiThinking || null,
       aiAvailable: ai.enabled(),
+      aiEfforts: efforts,
       tts: !!(platform.tts && platform.tts.enabled()),
       spectators: room.spectators.size,
     };
@@ -320,7 +323,7 @@ module.exports = function createBrass(platform) {
       room.aiThinking = p.id;
       broadcast(room);
       try {
-        const res = await ai.decide(g, p.id);
+        const res = await ai.decide(g, p.id, p.effort);
         if (alive(room, g) && res && g.cur().id === p.id) {
           r = g.act(p.id, res.action);
           if (r.ok && res.say && Math.random() < 0.6) pushChat(room, { id: rid(4), pid: p.id, name: p.name, color: p.color, text: res.say, t: Date.now() });
@@ -450,13 +453,13 @@ module.exports = function createBrass(platform) {
     rooms.set(code, room);
     return room;
   }
-  function addBotTo(room, level) {
+  function addBotTo(room, level, effort) {
     const used = new Set(room.players.map((x) => x.color));
     const usedNames = new Set(room.players.map((x) => x.name));
     const prefix = level === 'ai' ? '🧠 ' : '🤖 ';
     const pool = level === 'ai' ? AI_NAMES : BOT_NAMES;
     const base = pool.find((n) => !usedNames.has(prefix + n)) || 'Bot';
-    const p = { id: rid(6), userId: null, name: prefix + base, color: COLORS.find((c) => !used.has(c)), isBot: true, botLevel: level, autoBot: false, conns: new Set() };
+    const p = { id: rid(6), userId: null, name: prefix + base, color: COLORS.find((c) => !used.has(c)), isBot: true, botLevel: level, effort, autoBot: false, conns: new Set() };
     room.players.push(p);
     return p;
   }
@@ -615,7 +618,8 @@ module.exports = function createBrass(platform) {
       if (room.players.length >= MAX_PLAYERS) throw new Error('房间已满（最多 4 人）');
       const level = ['easy', 'normal', 'hard', 'ai'].includes(d.level) ? d.level : 'normal';
       if (level === 'ai' && !ai.enabled()) throw new Error('服务器还没有配置 AI 密钥');
-      const p = addBotTo(room, level);
+      const effort = level === 'ai' ? validateEffort(d.effort) : undefined;
+      const p = addBotTo(room, level, effort);
       systemChat(room, `${p.name}（${LEVEL_TAG[level]}）加入了`);
       broadcast(room);
     },

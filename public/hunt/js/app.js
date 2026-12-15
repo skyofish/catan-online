@@ -1,3 +1,4 @@
+import { addBot, aiTag } from '/js/ai-effort.js';
 // 雾夜追猎：界面、网络、操作（摇杆 / 键盘 / 镜头）、本地走位预测、HUD 与事件编排。
 import { getSession, takeHashSession, api, upgradeToHttps, goToLogin, wsUrl } from '/js/session.js';
 import { initFullscreen, toggleFullscreen } from '/js/fullscreen.js';
@@ -267,7 +268,7 @@ function showLobby() {
 
   const slotHTML = (p) => {
     const def = (p.role === 'hunter' ? S.cfg.HUNTERS : S.cfg.SURVIVORS)[p.char];
-    const tag = p.isBot ? BOT_TAG[p.bot] : p.autoBot ? '电脑代管' : p.connected ? '' : '离线';
+    const tag = p.isBot ? (p.bot === 'ai' ? aiTag(p) : BOT_TAG[p.bot]) : p.autoBot ? '电脑代管' : p.connected ? '' : '离线';
     return `<li class="slot ${p.id === S.you ? 'me' : ''} ${p.connected ? '' : 'off'}"><span class="dot" style="color:${p.color}"></span>
       <span class="nm">${esc(p.name)}<small>${esc(def.name)}${tag ? ' · ' + tag : ''}</small></span>
       ${p.id === r.host ? '<span class="host">房主</span>' : ''}
@@ -1246,7 +1247,7 @@ $('#lobby-code').addEventListener('click', async () => {
     toast(link);
   }
 });
-$$('[data-bot]').forEach((b) => b.addEventListener('click', () => send('addBot', { level: $('#bot-level').value, role: b.dataset.bot })));
+$$('[data-bot]').forEach((b) => b.addEventListener('click', () => addBot(S, send, { level: $('#bot-level').value, role: b.dataset.bot })));
 $('#btn-start').addEventListener('click', () => {
   sound.unlock();
   send('start');

@@ -39,8 +39,8 @@ function describe(g, pid) {
 回答{"focus":"eco|def|atk|bal","say":"不超过14个字的台词"}`;
 }
 
-async function strategy(g, pid) {
-  const res = await sharedAI.ask(describe(g, pid), 80, SYSTEM);
+async function strategy(g, pid, effort) {
+  const res = await sharedAI.ask(describe(g, pid), 80, SYSTEM, effort);
   const focus = FOCUS[res && res.focus] ? res.focus : 'bal';
   const say = String((res && res.say) || '')
     .replace(/[\u0000-\u001f<>]/g, '')

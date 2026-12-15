@@ -28,9 +28,9 @@ function describe(g, pid) {
   return `${head}\n你是求生者「${SURVIVORS[p.char].short}」(${SURVIVORS[p.char].tag})，${ST[p.st]}${p.hp === 1 ? '受伤' : ''}。追猎者距你${h ? d(p, h) : '?'}米${h && h.carrying ? '，正扛着人' : ''}。队伍：${team}。\n回答{"focus":"decode|rescue|heal|safe","say":"不超过14个字的台词"}`;
 }
 
-async function strategy(g, pid) {
+async function strategy(g, pid, effort) {
   const p = g.P(pid);
-  const res = await sharedAI.ask(describe(g, pid), 80, SYSTEM);
+  const res = await sharedAI.ask(describe(g, pid), 80, SYSTEM, effort);
   const list = p.role === 'hunter' ? H_FOCUS : S_FOCUS;
   const focus = list.includes(res && res.focus) ? res.focus : list[0];
   const say = String((res && res.say) || '')

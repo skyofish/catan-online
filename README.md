@@ -252,7 +252,7 @@
 
 ## AI 玩家（DeepSeek 或智谱）
 
-卡坦岛、工业革命、猛鬼宿舍和雾夜追猎共用配置。将 `DEEPSEEK_API_KEY` 写入服务器的 `.env`，运行 `./deploy.sh`。默认模型 `deepseek-flash`，关闭深度思考，单次请求默认超时 8 秒。可用 `DEEPSEEK_MODEL` 和 `AI_TIMEOUT_MS` 调整。选择 AI 玩家会将对局摘要发送给模型并产生费用。内置电脑不调用 API。
+卡坦岛、工业革命、猛鬼宿舍和雾夜追猎共用配置。将 `DEEPSEEK_API_KEY` 写入服务器的 `.env`，运行 `./deploy.sh`。默认模型 `deepseek-flash`，房主添加 AI 时逐个选择难度，可混搭。普通（极速）关闭思考，困难（Low）、大师（High）、地狱（Max）逐步提高推理强度，默认单次超时分别为 8、12、20、30 秒。猛鬼宿舍与雾夜追猎仅开放普通和困难。档位不保证胜率，高档位可能更慢、更贵。可用 `DEEPSEEK_MODEL` 和 `AI_TIMEOUT_MS` 调整。选择 AI 玩家会将对局摘要发送给模型并产生费用。内置电脑不调用 API。
 
 DeepSeek 密钥优先，清空后恢复以下智谱配置。智谱语音独立使用智谱密钥。
 
