@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+previous=$1
+sha=$2
+bundle=$3
+# Server verifies prerequisites, fetches release, then fast-forwards to this exact SHA.
+# For a rerun the previous success may already be this SHA. Use its parent if possible.
+git update-ref refs/heads/release "$sha"
+exclude=()
+if [[ "$previous" == "$sha" ]]; then
+  previous=$(git rev-parse --verify "$sha^" 2>/dev/null || true)
+fi
+if [[ "$previous" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$previous" "$sha"; then
+  exclude=("^$previous")
+  echo "Incremental release from $previous"
+else
+  echo "No earlier successful ancestor, using a full release"
+fi
+git -c pack.compression=9 bundle create "$bundle" refs/heads/release "${exclude[@]}"
+git bundle verify "$bundle"
+wc -c "$bundle"

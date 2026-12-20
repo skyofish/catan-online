@@ -21,6 +21,9 @@ jobs:
       - run: npm test
 
   deploy:
+    permissions:
+      actions: read
+      contents: read
     if: github.ref == 'refs/heads/main'
     needs: test # 测试不通过就不部署
     runs-on: ubuntu-latest
@@ -50,14 +53,30 @@ jobs:
           test -n "$SSH_KNOWN_HOSTS"
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
 
+      - name: 按上次成功部署打包，避免反复发送所有历史文件
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/runs?branch=main&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // empty' || true)
+          bash .github/scripts/release-bundle "$previous" "$GITHUB_SHA" "$RUNNER_TEMP/release.bundle"
+
       - name: 发送通过测试的提交并部署
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER || 'ubuntu' }}
           SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
         run: |
-          git update-ref refs/heads/release "$GITHUB_SHA"
-          git bundle create "$RUNNER_TEMP/release.bundle" refs/heads/release
-          ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
-            -i ~/.ssh/deploy_key -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
-            "release $GITHUB_SHA" < "$RUNNER_TEMP/release.bundle"
+          send_release() {
+            ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+              -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -o ConnectTimeout=30 \
+              -i ~/.ssh/deploy_key -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
+              "release $GITHUB_SHA" < "$RUNNER_TEMP/release.bundle"
+          }
+          # 接收命令在完整读取并验证 bundle 后才会合并。仅对超时或断线重试一次。
+          send_release || {
+            code=$?
+            if [[ $code != 124 && $code != 255 ]]; then exit "$code"; fi
+            sleep 5
+            send_release
+          }
