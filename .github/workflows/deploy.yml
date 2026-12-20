@@ -26,9 +26,15 @@ jobs:
       contents: read
     if: github.ref == 'refs/heads/main'
     needs: test # 测试不通过就不部署
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:
+      - name: 仅在临时发布机上为长距离上传优先选用 BBR
+        if: runner.environment == 'github-hosted'
+        run: |
+          if ! sudo -n sysctl -q -w net.ipv4.tcp_congestion_control=bbr; then
+            echo "内核不支持 BBR，沿用默认 TCP 设置"
+          fi
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
@@ -67,11 +73,13 @@ jobs:
           SSH_USER: ${{ secrets.SSH_USER || 'ubuntu' }}
           SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
         run: |
+          set -o pipefail
           send_release() {
+            dd if="$RUNNER_TEMP/release.bundle" bs=64K status=progress |
             ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
               -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -o ConnectTimeout=30 \
               -i ~/.ssh/deploy_key -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
-              "release $GITHUB_SHA" < "$RUNNER_TEMP/release.bundle"
+              "release $GITHUB_SHA"
           }
           # 接收命令在完整读取并验证 bundle 后才会合并。仅对超时或断线重试一次。
           send_release || {
