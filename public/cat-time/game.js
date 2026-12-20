@@ -1,5 +1,10 @@
 const loadThree=()=>import('../farm/vendor/three.module.min.js');
 const coatSrc='./coat.png',roomSrc='./sun.png';
+async function loadCatSound(){
+  const res=await fetch('./mikan-sounds.mp3?v=20');
+  if(!res.ok)throw Error('声音载入失败 '+res.status);
+  return res.arrayBuffer();
+}
 async function loadModel(){
   const res=await fetch('./mikan.glb');
   if(!res.ok)throw Error('模型加载失败 '+res.status);
@@ -878,26 +883,6 @@ function createMotion(T,model,attr){
  return state;
 }
 
-// A brief, muffled pad and a higher band of rug fibres. Four deterministic
-// variations, shared with the optional offline preview. Generated on unmute.
-function footstepSamples(rate,id){
- const wave=new Float32Array(Math.round(.154*rate));
- let seed=147+57*id,low=0,soft=0,grain=0;
- const amplitude=[1,.93,.83,.78][id];
- for(let j=0;j<wave.length;j++){
-    const t=j/rate;
-    const noise=(seed=(Math.imul(seed,1664525)+1013904223)>>>0)/2147483648-1;
-    low+=(noise-low)*(1-Math.exp(-1460/rate));
-    soft+=(low-soft)*(1-Math.exp(-900/rate));
-    grain+=(noise-grain)*(1-Math.exp(-9650/rate));
-    const impact=Math.sin(6.283185*(t*(111.+4.*id)+.78*(1-Math.exp(-49*t))));
-    const pad=(.207*soft+.027*impact)*Math.exp(-39*t);
-    const rustle=.032*(grain-low)*Math.exp(-25*t);
-    wave[j]=amplitude*(1-Math.exp(-440*t))*(pad+rustle)*(1-(j/wave.length)**2);
- }
- return wave;
-}
-
 // Positions are in bind space on entry. No per-vertex allocations on pointer moves.
 function skinPoints(points,indices,weights,palette){
  for(let p=0,v=0;p<points.length;p+=3,v+=4){
@@ -912,20 +897,6 @@ function skinPoints(points,indices,weights,palette){
     }
     points[p]=X;points[p+1]=Y;points[p+2]=Z;
  }
-}
-
-function fillFurAudio(w,grain,rate,random=Math.random){
-   const len=w.length;
-   let rumble=0,fine=0,coarse=0;
-   for(let i=0;i<len;i++){
-     const t=i/rate;
-     const breathe=Math.sin(t*Math.PI),a=Math.PI*2*25.5*t+.23*breathe;
-     const noise=random()*2-1;
-     rumble=rumble*.951+.049*noise;
-     fine+=.47*(noise-fine);coarse+=.204*(noise-coarse);
-     grain[i]=(fine-coarse)*(.69+.14*Math.sin(t*69)+.15*Math.sin(t*186));
-     w[i]=(.072*Math.sin(a*3)+.085*Math.sin(a*4)+.04*Math.sin(a*6)+rumble*.62)*(.25+.75*(.5+.5*Math.cos(a))**2)*(.28+.68*Math.abs(breathe))*(.8+.2*breathe);
-   }
 }
 
 // Session-only behaviour. No wall-clock timers, storage or growth.
@@ -1578,23 +1549,6 @@ function makePile(T,params,roomShader){
  return pile;
 }
 
-// Soft brushing and a muffled tap with a slower attack than a footstep.
-function kneadSound(rate,index){
- const samples=new Float32Array(Math.round(.302*rate));
- const fast=1-Math.exp(-2750/rate),slow=1-Math.exp(-620/rate);
- let seed=1767+index*47,wool=0,bass=0;
- for(let i=0;i<samples.length;i++){
-   const t=i/rate;
-   const noise=(seed=(Math.imul(seed,1664525)+1013904223)>>>0)/2147483648-1;
-   wool+=(noise-wool)*fast;
-   bass+=(noise-bass)*slow;
-   const rub=(wool-.78*bass)*Math.exp(-(((t-.09)/.066)**2));
-   const tap=Math.sin(6.283185*t*(86+5*index+22*Math.exp(-26*t)));
-   samples[i]=(.136*rub+(.076*tap+.24*bass)*Math.exp(-t*21))*(1-Math.exp(-90*t));
- }
- return samples;
-}
-
 // The lure, both paw targets and the catch test use decimetres in world space.
 // Neither the screen size nor time spent inside a button determines a catch.
 function createHunt(T,m){
@@ -1809,25 +1763,6 @@ function createHunt(T,m){
     h.gazeY=clamp(1.48*tilt,-.95,.95)*(1.-.84*h.roll)+(.321-1.74*tug.y)*h.roll;
  }
  return h;
-}
-
-// A little brass bell, an air stroke, a soft landing and a fleece kick.
-function toySound(rate,id){
- const out=new Float32Array(Math.ceil(rate*[.29,.677,.234,.16][id]));
- let seed=2509+id*42,low=0,air=0;
- for(let i=0;i<out.length;i++){
-    const t=i/rate,n=(seed=(Math.imul(1664525,seed)+1013904223)>>>0)/2147483648-1;
-    low+=(n-low)*(1-Math.exp(-915/rate));air+=(n-air)*(1-Math.exp(-7800/rate));
-    const wave=(hz,fall)=>Math.sin(2*Math.PI*hz*t)*Math.exp(-t*fall);
-    let v;
-    if(id===0)v=.065*(air-low)*Math.sin(Math.PI*i/out.length)**2;
-    if(id===1)v=.056*wave(1484,8)+.029*wave(2267,10.6)+.014*wave(3738,15);
-    if(id===2)v=(.17*wave(87,24)+.241*low*Math.exp(-21*t));
-    if(id===3)v=(.085*wave(126,32)+.19*air*Math.exp(-26*t));
-    out[i]=v*(1-Math.exp(-630*t))*(1-easeEnd(i/out.length));
- }
- function easeEnd(x){return Math.max(0,(x-.86)/.14)**2;}
- return out;
 }
 
 // A lure made from curved vanes, a wool pom, a brass jingle and two cords.
@@ -2224,23 +2159,6 @@ function tonguePoint(out,open,lick,water=false){
     -.098*lick+.035*open-(water?.056*lick:0),2.918-.092*open+.161*lick);
 }
 
-function tableSound(rate,kind){
- let seed=1913,low=0;
- const water=kind==='water',crunch=kind==='kibble';
- const out=new Float32Array(Math.floor(rate*(crunch?.34:.218)));
- for(let i=0;i<out.length;i++){
-    const t=i/rate;
-    const n=(seed=(Math.imul(1664525,seed)+1013904223)>>>0)/2147483648-1;
-    low+=(n-low)*.29;
-    const click=water?.04*Math.sin(6.283*t*(674+1426*t)):.043*Math.sin(6.283*t*(192+527*t));
-    const env=Math.exp(-t*24)*(1-Math.exp(-t*420));
-    const bite=crunch?(.26*low+.045*n)*(.8*Math.exp(-26*t)+.45*Math.exp(-Math.abs(t-.085)*90)):
-       (.08*low+click)*env;
-    out[i]=bite*Math.min(1,t*670,(out.length-i-1)/rate*180);
- }
- return out;
-}
-
 // Wheel-thrown ceramic dish, individual biscuits, refracting water and
 // a flexible foil tube. Meshes are shared by every feeding session.
 function makeTable(T,scene,shadow,params){
@@ -2429,19 +2347,6 @@ function createWindow(T,light){
     w.follow=enabled?T.MathUtils.smoothstep(w.ring,.025,.31)*(1-T.MathUtils.smoothstep(w.ring,1.54,2.91)):0;
  }
  return w;
-}
-function bellAudio(rate){
- const out=new Float32Array(Math.ceil(rate*2.8));
- for(let i=0;i<out.length;i++){
-    const t=i/rate;
-    for(const start of [0,.173,.563]){
-       const s=t-start;if(s<0)continue;
-       const base=start===0?1046.5:start<.2?1568:1318.5;
-       const env=Math.exp(-3.54*s)*Math.min(1,s*510)*(start===0?1:.43);
-       out[i]+=.052*(Math.sin(base*s*6.2832)+.35*Math.sin(base*s*12.64)+.177*Math.sin(base*s*20.842))*env;
-    }
- }
- return out;
 }
 // A small ceramic bell, brass rim, red knot and paper sail in the window.
 // Use a fixed screen anchor for its accessible touch target as the camera moves.
@@ -3108,6 +3013,322 @@ function createMouth(T,cat,rim,params,head){
  };
 }
 
+// Sample offsets in the gapless mono bank. Regenerate with sound_bank.py.
+const mikanBank={"rate":32000,"length":2528793,"clips":{"meow":[[0,19467,"0cffffffffeefedcbbbbba875300000"],[22347,16870,"9ffffeedddccbbba98766654000"],[42097,15830,"02fffffeede99976755320000"]],"trill":[[60807,13996],[77683,15031],[95594,12122],[110596,16970],[130446,16938]],"reply":[[150264,13552,"003175dfffffddbb953200"],[166696,11788,"0bfefdcb97532100000"]],"pip":[[181364,16829,"0008fddfdba5000000000000000"],[201073,14043,"000bffffec996623420000"],[217996,12537,"bfdfe976543221000000"]],"purr":[[235973,377941]],"sleep":[[621914,343495]],"sniff":[[970849,7330],[981059,7768],[991707,8862],[1003449,9409]],"yawn":[[1015738,51146],[1069764,50872]],"fur":[[1126076,77374]],"ruffle":[[1211450,64112]],"nuzzle":[[1281002,23499],[1307381,22965],[1333226,20644]],"step":[[1356750,5668],[1391026,5668],[1440816,5668],[1475092,5668],[1524882,5668],[1548571,5668],[1572260,5668],[1596322,5668]],"knead":[[1365298,12261],[1399574,12261],[1449364,12261],[1483640,12261],[1533430,12261],[1557119,12261]],"kick":[[1380439,7707],[1414715,7707],[1464505,7707],[1498781,7707]],"land":[[1425302,12634],[1509368,12634],[1580808,12634]],"shift":[[1604870,21079],[1628829,22609],[1654318,20348],[1677546,27444]],"leap":[[1707870,11287],[1722037,13371],[1738288,11659]],"feather":[[1752827,8333],[1764040,8499],[1775419,9247]],"jingle":[[1787546,9776],[1800202,13539],[1816621,13926],[1833427,16247]],"bell":[[1852554,127731]],"curtain":[[1983165,39497],[2025542,44445]],"bowl":[[2072867,11743],[2087490,13885]],"pour":[[2104255,17397],[2124532,17833]],"packet":[[2145245,19283],[2167408,21269]],"kibble":[[2191557,10071],[2204508,12989],[2220377,11608],[2234865,15655],[2253400,10793],[2267073,15248]],"water":[[2285201,8283],[2296364,8283],[2307527,8283],[2318690,8283],[2329853,8283],[2341016,8283],[2352179,8283],[2363342,8283]],"treat":[[2374505,8033],[2385418,7968],[2396266,9992],[2409138,10417],[2422435,9764],[2435079,9568]],"lick":[[2447527,9101],[2459508,8867],[2471255,9718],[2483853,7634]],"swallow":[[2494367,17348],[2514595,11318]]}};
+
+// A single decoded bank, local to this game. Times are in audio seconds.
+// The same mixer drives the player, the offline captures and the sound tests.
+function createCatAudio(ctx,buffer,random=Math.random,observe=null){
+ const {rate,length,clips}=mikanBank;
+ if(!buffer||Math.abs(buffer.duration-length/rate)>.12)throw Error('声音文件不完整');
+ // Some decoders expose the Xing encoder delay, others trim it themselves.
+ const offset=buffer.duration-length/rate>.03?1105/rate:0;
+ const output=ctx.createGain(),limit=ctx.createDynamicsCompressor();
+ limit.threshold.value=-12;limit.knee.value=8;limit.ratio.value=4;
+ limit.attack.value=.003;limit.release.value=.18;
+ output.gain.value=0;
+ output.connect(limit);limit.connect(ctx.destination);
+ // A short, damped stereo room response ties the close mics to the window.
+ // The dry path is untouched and nothing is audible without a recorded take.
+ const space=ctx.createConvolver(),roomTone=ctx.createBiquadFilter();
+ const room=ctx.createBuffer(2,Math.ceil(ctx.sampleRate*.195),ctx.sampleRate);
+ let seed=6194;
+ for(let c=0;c<2;c++){
+    const wave=room.getChannelData(c);
+    for(let j=0;j<wave.length;j++){
+       const t=j/ctx.sampleRate;
+       seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+       if(t>.007+c*.002)wave[j]=(seed/2147483648-1)*.013*Math.exp(-29*t);
+    }
+    for(const [ms,level] of [[8,.087],[14,-.064],[23,.041],[38,.028]])
+       wave[Math.round((ms+c*1.63)*ctx.sampleRate/1000)]=level;
+ }
+ space.normalize=false;space.buffer=room;
+ roomTone.type='lowpass';roomTone.frequency.value=4800;roomTone.Q.value=.45;
+ output.connect(roomTone);roomTone.connect(space);space.connect(limit);
+ const active=new Set(),beds=new Map(),last={},recent={},queues={};
+ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+ const rnd=(a,b)=>a+(b-a)*random();
+ let on=false,voice=null,lastCall=-10,prev=null,called=false;
+ function choose(name){
+    const n=clips[name].length;
+    let bag=queues[name];
+    if(!bag?.length){
+       bag=queues[name]=Array.from({length:n},(_,i)=>i);
+       for(let k=n-1;k>0;k--){
+          const i=Math.floor(random()*(k+1));
+          [bag[i],bag[k]]=[bag[k],bag[i]];
+       }
+       if(name==='meow'&&last[name]===undefined){
+          const i=bag.indexOf(0);
+          [bag[i],bag[n-1]]=[bag[n-1],bag[i]];
+       }
+       if(n>1&&bag[n-1]===last[name]) [bag[0],bag[n-1]]=[bag[n-1],bag[0]];
+    }
+    return last[name]=bag.pop();
+ }
+ function stop(v,t){
+    if(!v||v.stopped)return;
+    v.stopped=true;
+    v.gain.gain.setTargetAtTime(0,t,.008);
+    v.source.stop(t+.053);
+    if(voice===v)voice=null;
+ }
+ function play(name,t,volume=1,pan=0,speed=1,group='',loop=false){
+    if(!on)return;
+    const index=choose(name);
+    const [a,n,jaw]=clips[name][index];
+    const start=a/rate+offset,seconds=n/rate;
+    const source=ctx.createBufferSource(),gain=ctx.createGain();
+    const place=ctx.createStereoPanner?.();
+    const contact=['water','treat','kibble','step','knead','kick'].includes(name);
+    const pitch=speed*(loop?1:contact?rnd(.946,1.058):rnd(.975,1.025));
+    const amp=volume*(loop?1:contact?rnd(.72,1.09):rnd(.91,1.04));
+    source.buffer=buffer;
+    source.playbackRate.value=pitch;
+    gain.gain.value=amp;
+    source.connect(gain);
+    if(place){
+       place.pan.value=clamp(pan,-.82,.82);
+       gain.connect(place);place.connect(output);
+    }else gain.connect(output);
+    const v={source,gain,place,start:t,end:loop?Infinity:t+seconds/pitch,
+       name,group,amp,pan,jaw,pitch};
+    // Keep polyphony bounded for rapid pointer gestures. Stop positions include
+    // the end of the recording so the following take can never spill into it.
+    for(const s of active)if(s.end<=t||s.stopped)active.delete(s);
+    if(active.size>=20)stop([...active].find(s=>s.end!==Infinity),t);
+    active.add(v);
+    source.onended=()=>{active.delete(v);source.disconnect();gain.disconnect();place?.disconnect();};
+    if(loop){
+       source.loop=true;source.loopStart=start;source.loopEnd=start+seconds;
+       source.start(t,start+rnd(0,seconds*.92));
+    }else source.start(t,start,seconds);
+    recent[name]=t;
+    if(observe)observe({name,index,t,pan,pitch,amp,seconds,loop});
+    return v;
+ }
+ // Stop reading the texture when the hand is still. No silent loops running
+ // in the background. Random starts give even brief strokes different grains.
+ function bed(name,t,level,pan,slew){
+    let v=beds.get(name);
+    if(level<.006)level=0;
+    if(level===0&&!v)return;
+    if(!v){
+       v=play(name,t,0,pan,1,'',true);
+       beds.set(name,v);
+    }
+    if(!level&&!v.amp){
+       if(t-v.offAt>slew*6){stop(v,t);beds.delete(name);}
+       return;
+    }
+    if(!level||!v.amp||Math.abs(v.amp-level)>.009){
+       v.gain.gain.setTargetAtTime(level,t,slew);
+       v.amp=level;if(!level)v.offAt=t;
+    }
+    if(v.place&&Math.abs(v.pan-pan)>.04){
+       v.place.pan.setTargetAtTime(clamp(pan,-.8,.8),t,.054);v.pan=pan;
+    }
+ }
+ function quiet(group,t){
+    for(const v of active)if(v.group===group&&v.end>t)stop(v,t);
+ }
+ function say(name,t,vol=1,rest=3.5,pan=0,speed=1){
+    if(!on||t-lastCall<rest||voice&&t<voice.end+.11)return;
+    voice=play(name,t,vol,pan,speed,'voice');lastCall=t;
+ }
+ function fresh(name,t,gap){return t-(recent[name]??-100)>gap;}
+ function toggle(value,t=ctx.currentTime){
+    if(value===on)return;
+    on=value;
+    output.gain.setTargetAtTime(on?1.16:0,t,on?.024:.007);
+    if(!on){
+       for(const v of active)stop(v,t);
+       active.clear();beds.clear();prev=null;voice=null;called=false;
+    }
+ }
+ function windowSound(fabric=false,t=ctx.currentTime){
+    if(!on)return;
+    if(fabric&&fresh('curtain',t,.21)){
+       quiet('drape',t);
+       play('curtain',t,.94,-.43,1,'drape');
+    }
+    if(fresh('bell',t,.35)){
+       quiet('chime',t);
+       play('bell',t+(fabric?.135:.009),fabric?.49:.95,-.54,rnd(.98,1.017),'chime');
+    }
+ }
+ function hello(t=ctx.currentTime){
+    if(fresh('trill',t,10))say('trill',t,.72,5);
+ }
+ function jaw(t){
+    if(!voice?.jaw||t>=voice.end)return 0;
+    // Follow the vowel of this specific take. A closed-mouth trill does not
+    // open the jaw, and the player's feeding animation has priority.
+    const x=(t-voice.start)*voice.pitch*50;
+    const k=Math.floor(x),a=voice.jaw;
+    const amp=i=>parseInt(a[i]||'0',16)/15;
+    return .205*((1-x+k)*amp(k)+(x-k)*amp(k+1));
+ }
+ function tick(s,t=ctx.currentTime){
+    if(!on)return 0;
+    const {motion:m,meal,hunt,nap,knead,act,hand,face}=s;
+    const pan=clamp(s.pan,-.46,.46);
+    const close=clamp(.87+.13*s.focus,.77,1.13);
+    const playPan=clamp(hunt.pom.x*.26,-.63,.63);
+    const eating=meal.active,playing=hunt.active,cat=!(eating||playing||nap.active);
+    const touchPan=clamp(pan+hand.center.x*.32,-.68,.68);
+    const first=!prev;
+    const old=prev||{};
+    const cross=(action,u)=>m.action===action&&m.goal===action&&m.progress>=u&&
+       (old.action===action?old.progress<u:!first||m.progress<.07);
+    const newPhase=phase=>meal.phase===phase&&old.dishPhase!==phase;
+    const pace=s.automatic?.82:1;
+    if(playing!==!!old.playing)quiet('toy',t);
+    if(old.eating&&(!eating||meal.phase==='switch'&&old.dishPhase!=='switch'))quiet('dish',t);
+    if(old.action==='wash'&&m.goal!=='wash'||old.action==='yawn'&&m.goal!=='yawn')quiet('face',t);
+    if(eating||nap.phase==='sleep'||m.action==='wash'||m.action==='yawn'||act.notice==='pause'){
+       if(voice&&t<voice.end)stop(voice,t);
+    }
+    // The approach begins after the pose transition, not when its button
+    // is clicked. Never wake a sleeping cat with a greeting sound.
+    if(!cat||m.goal!=='walk')called=false;
+    if(cat){
+       if(cross('walk',.041)){
+          if(s.automatic)say('reply',t,.98*pace,4,pan);
+          else called=true;
+       }
+       // A call immediately after unmuting waits for the welcome trill.
+       if(called&&m.action==='walk'&&m.progress<.69&&(!voice||t>voice.end+.14)){
+          say('meow',t,.98,.45,pan);
+          if(voice?.name==='meow'&&voice.start===t)called=false;
+       }
+       if(cross('rub',.165)){
+          say('trill',t,.82,2.55,pan);
+          play('nuzzle',t,.71,pan);
+       }
+       if(act.notice==='cheek'||act.notice==='chin')say('reply',t,.86,4.7,pan);
+       if(!s.guide&&(act.notice==='again'||s.again))say('trill',t,.73,2.7,pan);
+       if(act.notice==='pause')play('shift',t,.93,touchPan,1.21);
+       if(!first&&hand.live&&!old.hand&&!s.guide&&s.gentle&&fresh('trill',t,6.3)&&
+          (s.zone==='下巴'||s.zone==='脸颊')&&random()<.52)say('trill',t,.66,4.5,pan);
+       if(cross('wash',.248)||cross('wash',.335))play('lick',t,.87,pan,.99,'face');
+       if(cross('wash',.429)||cross('wash',.681))play('nuzzle',t,1,pan-.11,1.17,'face');
+       if(cross('yawn',.232))play('yawn',t,.93,pan,1,'face');
+       if(!first&&((s.noseAt!==old.noseAt)||act.sniff>.43&&old.sniff<=.43)&&fresh('sniff',t,.205))
+          play('sniff',t,.99,pan);
+    }
+    if(nap.phase==='wake'&&old.nap==='sleep')say('trill',t,.68,3.7,pan,.92);
+    if(nap.phase==='sleep'&&nap.peek>.25&&old.peek<=.25&&fresh('sniff',t,1.8))
+       play('sniff',t,.58,pan,.86);
+    if(!first&&!playing&&fresh('shift',t,.42)){
+       for(const key of ['belly','down','sit','loaf','curl','bow']){
+          if(m[key]>=.52&&old[key]<.52||m[key]<.53&&old[key]>=.53){
+             play('shift',t,key==='belly'?.8:.48,pan);break;
+          }
+       }
+    }
+    for(let i=0;i<4;i++)if(m.footfalls&(1<<i))
+       play('step',t,(i>=2?.66:.86)*close,pan+(i%2?-.16:.16),i>=2?.94:1.04);
+    for(let i=0;i<2;i++)if(knead.beats&(1<<i))
+       play('knead',t,close*(.69+.18*knead.effort),pan+(i?-.245:.245),i?.975:1.025);
+    if(eating){
+       if((newPhase('ready')||newPhase('sniff'))&&(meal.kind!==old.kind||!old.eating||old.dishPhase==='switch')){
+          if(meal.kind==='treat')play('packet',t,.85,.13,1,'dish');
+          else{
+             play('bowl',t,.86,.03,1,'dish');
+             if(meal.kind==='kibble')play('pour',t+.066,.69,.07,1,'dish');
+          }
+       }
+       if(meal.phase==='sniff'&&meal.scent>.43&&old.scent<=.43&&fresh('sniff',t,.23))
+          play('sniff',t,.91,pan,1,'dish');
+       if(meal.sound){
+          const bitePan=meal.kind==='treat'?meal.goal.x*.39:pan;
+          play(meal.sound,t,close,bitePan,1,'dish');
+       }
+       if(meal.phase==='lift'){
+          if(meal.swallow>.31&&old.swallow<=.31)play('swallow',t,.71,pan,1,'dish');
+          if(meal.lick>.34&&old.lick<=.34)play('lick',t,.82,pan,1,'dish');
+       }
+    }
+    if(playing){
+       const bits=hunt.sound;
+       if(bits&1)play('leap',t,1,playPan,.99,'toy');
+       if(bits&2)play('jingle',t,1.06,playPan,1,'toy');
+       if(bits&4)play('land',t,.86,playPan,.99,'toy');
+       if(bits&8)play('kick',t,.73,playPan,1.06,'toy');
+       if(hunt.phase==='miss'&&old.hunt!=='miss')say('pip',t,.72,3.2,pan);
+       if(hunt.phase==='roll'&&old.hunt!=='roll')play('shift',t,.67,playPan,.89,'toy');
+       const turning=old.vx*hunt.velocity.x<0;
+       if(hunt.phase==='watch'&&hunt.flutter>.28&&fresh('feather',t,.39)&&
+          (old.flutter<=.28||turning||fresh('feather',t,.91))){
+          play('feather',t,.28+Math.min(.47,hunt.flutter*.57),playPan,rnd(.9,1.13),'toy');
+          if(hunt.flutter>.46&&fresh('jingle',t,1.1))play('jingle',t,.36,playPan,.96,'toy');
+       }
+       if(hunt.phase==='roll'&&hunt.tug.length()>.059&&fresh('jingle',t,.62))
+          play('jingle',t,.48,playPan,1.07,'toy');
+    }
+    const busy=eating||playing||face.yawn>.04||act.avoid>.15;
+    const duck=voice&&t<voice.end?.4:1;
+    const rumble=busy?0:Math.min(1,s.comfort)*close*duck*(.92+.08*Math.min(1,knead.effort));
+    bed('purr',t,rumble,pan,rumble>.1?.156:.091);
+    bed('sleep',t,nap.phase==='sleep'?.74-.29*nap.peek:0,pan,.31);
+    const brush=hand.sweep*(.42+.31*hand.pressure);
+    bed('fur',t,brush*(1-.54*hand.against),touchPan,.034);
+    bed('ruffle',t,brush*hand.against*1.23,touchPan,.023);
+    prev={action:m.action,progress:m.progress,nap:nap.phase,peek:nap.peek,
+       belly:m.belly,down:m.down,sit:m.sit,loaf:m.loaf,curl:m.curl,bow:m.bow,
+       playing,hunt:hunt.phase,vx:hunt.velocity.x,flutter:hunt.flutter,hand:hand.live,sniff:act.sniff,noseAt:s.noseAt,
+       eating,kind:meal.kind,dishPhase:meal.phase,scent:meal.scent,swallow:meal.swallow,lick:meal.lick};
+    return !busy?jaw(t):playing&&voice?.name==='pip'?jaw(t)*.51:0;
+ }
+ return {toggle,tick,hello,windowSound,get enabled(){return on;}};
+}
+
+// Audio is opt-in. A single fetch and decode is shared even if the user
+// toggles rapidly on a slow phone. Stale completions must never unmute.
+function connectCatSound(button,toast,canGreet){
+ let ctx=null,mixer=null,pending=null,request=0,wanted=false;
+ const refresh=()=>mixer?.toggle(wanted&&!document.hidden);
+ async function enable(){
+    const id=++request;
+    wanted=!wanted;
+    button.setAttribute('aria-pressed',String(wanted));
+    if(!wanted){
+       button.removeAttribute('aria-busy');refresh();toast('声音已关闭');return;
+    }
+    try{
+       if(!ctx)ctx=new (window.AudioContext||window.webkitAudioContext)();
+       // iOS needs resume() during the actual gesture.
+       const ready=ctx.resume();
+       if(!pending){
+          toast('正在加载橘子的声音…',3);
+          pending=loadCatSound().then(bytes=>ctx.decodeAudioData(bytes))
+             .then(data=>createCatAudio(ctx,data)).catch(err=>{pending=null;throw err;});
+       }
+       button.setAttribute('aria-busy','true');
+       const [,instance]=await Promise.all([ready,pending]);
+       if(id!==request)return;
+       mixer=instance;refresh();
+       if(!document.hidden&&canGreet())mixer.hello();
+       toast('声音已开启，试试「唤橘子」');
+    }catch{
+       if(id!==request)return;
+       wanted=false;refresh();button.setAttribute('aria-pressed','false');
+       toast('暂时听不到橘子，再点喇叭试试',3);
+    }finally{if(id===request)button.removeAttribute('aria-busy');}
+ }
+ button.onclick=enable;
+ document.addEventListener('visibilitychange',refresh);
+ window.addEventListener('pagehide',()=>mixer?.toggle(false));
+ window.addEventListener('pageshow',refresh);
+ return {
+   get enabled(){return !!mixer?.enabled;},
+   tick(s){return mixer?.tick(s)||0;},
+   windowSound(drape){mixer?.windowSound(drape);}
+ };
+}
+
 const $=id=>document.getElementById(id), canvas=document.querySelector('canvas');
 const makeModule=content=>URL.createObjectURL(new Blob([content],{type:'text/javascript'}));
 const unpack=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -3483,7 +3704,7 @@ const temper=createTemper(),life=createLife(),pupilWidth=createFocus(),attention
 // Keep the toy on a shallow arc within reach of both wrists. Invert the
 // orthographic projection on that arc so a fingertip stays over the pom.
 const hunt=createHunt(T,motion);
-let drawToy=null,toyBuffers=null,toyFinger=null;
+let drawToy=null,toyFinger=null;
 const playAuto=$('playAuto'),playNote=$('playNote'),wandButton=$('wand');
 const toyKeys=new Set(),toyFocus=vec();
 const setText=(el,s)=>{if(el.textContent!==s)el.textContent=s;};
@@ -3566,20 +3787,8 @@ function toyCamera(dt){
  tiltGoal=lerp(.233+.311*phone,.381+.219*phone,close);
  focusGoal=0;
 }
-function playSounds(){
- if(!hunt.sound)return;
- if(!toyBuffers)toyBuffers=[0,1,2,3].map(i=>{
-    const s=toySound(audio.sampleRate,i),b=audio.createBuffer(1,s.length,audio.sampleRate);
-    b.copyToChannel(s,0);return b;
- });
- for(let j=0;j<4;j++)if(hunt.sound&(1<<j)){
-    const source=audio.createBufferSource();source.buffer=toyBuffers[j];
-    source.connect(stepsGain);source.start();
- }
-}
 const meal=createMeal(T,motion),dishes=[...document.querySelectorAll('[data-dish]')];
 let table=null;
-const bites={};
 function syncMeal(){
  const water=meal.kind==='water',treat=meal.kind==='treat';
  for(const button of dishes){
@@ -3623,14 +3832,6 @@ function mealPoint(e){
  const vertical=lerp(eye.top,eye.bottom,v)+up.dot(eye.position);
  const x=clamp((lateral-3.407*across.z)/Math.max(.28,across.x),-.51,.51);
  meal.point(x,(vertical-x*up.x-3.407*up.z)/up.y);
-}
-function biteSound(){
- const kind=meal.sound;
- if(!bites[kind]){
-    const wave=tableSound(audio.sampleRate,kind),buf=audio.createBuffer(1,wave.length,audio.sampleRate);
-    buf.copyToChannel(wave,0);bites[kind]=buf;
- }
- const source=audio.createBufferSource();source.buffer=bites[kind];source.connect(stepsGain);source.start();
 }
 const nap=createNap(motion),napButton=$('nap');
 const napTips={tuck:'看它慢慢收起前爪',nod:'困得点头了…',curl:'找个舒服的姿势',sleep:'轻点让它偷看一眼，长按唤醒',wake:'橘子慢慢醒了'};
@@ -3760,7 +3961,7 @@ function finishPat(allow){
 const ray=new T.Raycaster(),pointer=new T.Vector2(2,2);
 let furView=0,furZoom=1,focus=1,focusGoal=1,yaw=.13,yawGoal=.13,tilt=.018,tiltGoal=.018,drag=null,zone='',reveal=0,viewKey='face',spin=false;
 let sweet=0,touch=0,rubX=0,scalp=0,under=0,lookX=0,lookY=0,nowT=0,hold=0,blinkAt=2.5;
-let audio,volume,furSound,stepsGain,padSounds,kneadSounds;
+const sound=connectCatSound($('sound'),toast,()=>!nap.active&&!meal.active&&!hunt.active&&motion.settled);
 let easeIn=0,alert=0,flinch=0,flickSide=1;
 let earAt=-10,noseAt=-10,strokeAt=-10,attendAt=-10,rest=0,lean=0,bob=0;
 let glanceAt=1.8,glanceX=0,glanceY=0,slowBlink=false;
@@ -3889,7 +4090,6 @@ function meetEyes(){
 meet.onclick=meetEyes;
 $('spin').onclick=()=>rotate(!spin);
 const room=createWindow(T,sceneParams.sky.value),drawBell=makeChime(T,scene,sceneParams.sky);
-let chimeBuffer;
 function windowMenu(open){
  if(open)menu(false);
  $('windowPanel').classList.toggle('off',!open);
@@ -3915,52 +4115,14 @@ for(const button of times)button.onclick=()=>{
  setTime(button.dataset.time,true);windowMenu(false);canvas.focus({preventScroll:true});
 };
 $('roomSwitch').onclick=()=>{inRoom(!document.body.classList.contains('window'));windowMenu(false);};
-function chime(){
- if(!volume||document.hidden||$('sound').getAttribute('aria-pressed')!=='true')return;
- if(!chimeBuffer){
-    const notes=bellAudio(audio.sampleRate);
-    chimeBuffer=audio.createBuffer(1,notes.length,audio.sampleRate);
-    chimeBuffer.copyToChannel(notes,0);
- }
- const src=audio.createBufferSource();src.buffer=chimeBuffer;src.connect(stepsGain);src.start();
-}
 $('curtain').onclick=()=>{
- inRoom(true);room.rustle();chime();windowMenu(false);
+ inRoom(true);room.rustle();sound.windowSound(true);windowMenu(false);
  $('curtain').setAttribute('aria-pressed',room.curtain);
  $('curtain').textContent=room.curtain?'打开窗帘':'拉上窗帘';
 };
 $('bell').onclick=$('chime').onclick=()=>{
- inRoom(true);room.wind();chime();windowMenu(false);
+ inRoom(true);room.wind();sound.windowSound();windowMenu(false);
 };
-$('sound').onclick=async()=>{
- try{
- if(!audio){
-   audio=new AudioContext();volume=audio.createGain();volume.gain.value=0;volume.connect(audio.destination);
-   stepsGain=audio.createGain();stepsGain.gain.value=0;stepsGain.connect(audio.destination);
-   padSounds=Array.from({length:4},(_,id)=>{
-      const samples=footstepSamples(audio.sampleRate,id);
-      const pad=audio.createBuffer(1,samples.length,audio.sampleRate);
-      pad.copyToChannel(samples,0);return pad;
-   });
-   kneadSounds=[0,1].map(i=>{
-      const samples=kneadSound(audio.sampleRate,i);
-      const buffer=audio.createBuffer(1,samples.length,audio.sampleRate);
-      buffer.copyToChannel(samples,0);return buffer;
-   });
-   const len=audio.sampleRate*4,buf=audio.createBuffer(1,len,audio.sampleRate),w=buf.getChannelData(0);
-   // A quiet band of fibre noise follows movement only when sound is enabled.
-   const rustle=audio.createBuffer(1,len,audio.sampleRate),grain=rustle.getChannelData(0);
-   fillFurAudio(w,grain,audio.sampleRate);
-   const fur=audio.createBufferSource();fur.buffer=rustle;fur.loop=true;
-   furSound=audio.createGain();furSound.gain.value=0;
-   fur.connect(furSound);furSound.connect(audio.destination);fur.start();
-   const src=audio.createBufferSource();src.buffer=buf;src.loop=true;src.connect(volume);src.start();
- }
- await audio.resume();const on=$('sound').getAttribute('aria-pressed')!=='true';
- $('sound').setAttribute('aria-pressed',on);toast(on?'听听轻轻的脚步声和呼噜声':'声音已关闭');
- }catch{toast('当前浏览器无法播放声音');}
-};
-
 function pick(e){
  pointer.set(2*e.clientX/innerWidth-1,1-2*e.clientY/innerHeight);
  ray.setFromCamera(pointer,eye);updateHit();
@@ -4153,11 +4315,6 @@ addEventListener('blur',()=>{
 });
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden){resetToyInput();interruptAttention();}
- if(document.hidden&&volume){
-   volume.gain.setTargetAtTime(0,audio.currentTime,.06);
-   furSound.gain.setTargetAtTime(0,audio.currentTime,.043);
-   stepsGain.gain.setTargetAtTime(0,audio.currentTime,.014);
- }
  last=performance.now();
 });
 let last=performance.now(),turn=0,nuzzle=0,nuzzleSide=0,lids=0,afterglow=0,cheekTurn=0;
@@ -4476,26 +4633,12 @@ function frame(now){
  const soothed=Math.max(.42*warm,knead.purr,sweet*(1-.4*nap.weight),afterglow,.925*approach,acting.purr,
    nap.weight*(.19+.26*nap.peek))*(1-acting.avoid);
  sceneParams.contentment.value=soothed;
- if(volume){
-   const enabled=!document.hidden&&$('sound').getAttribute('aria-pressed')==='true';
-   stepsGain.gain.setTargetAtTime(enabled?.82:0,audio.currentTime,.014);
-   if(enabled&&hunt.active)playSounds();
-   if(enabled&&meal.sound)biteSound();
-   if(enabled&&knead.beats){
-      for(let j=0;j<2;j++)if(knead.beats&(1<<j)){
-         const sound=audio.createBufferSource();sound.buffer=kneadSounds[j];
-         sound.connect(stepsGain);sound.start();
-      }
-   }
-   if(enabled&&motion.footfalls){
-      for(let i=0;i<4;i++)if(motion.footfalls&(1<<i)){
-         const pad=audio.createBufferSource();pad.buffer=padSounds[i];
-         pad.connect(stepsGain);pad.start();
-      }
-   }
-   volume.gain.setTargetAtTime(enabled?soothed*(.74+.34*easeIn)*welcome:0,audio.currentTime,.105);
-   furSound.gain.setTargetAtTime(enabled?hand.sweep*(.029+.048*hand.against+.038*hand.pressure):0,audio.currentTime,.039);
- }
+ const vowel=sound.enabled?sound.tick({
+   motion,meal,hunt,nap,knead,act,hand,face:faceAct,noseAt,gentle,zone,focus,
+   automatic:automaticAction,guide:teaching,again:reply.announce,
+   pan:(.21*acting.x+.22*nuzzleSide-.16*Math.sin(yaw)*(1-clamp(focus,0,1))),
+   comfort:soothed*(.79+.27*easeIn)*welcome
+ }):0;
  sceneParams.relax.value=Math.max(soothed,acting.soft,.57*temper.doze);
  const unsettled=(1-nap.weight)*(1-gesture);
  sceneParams.nudge.value.y+=.014*temper.spark*unsettled*Math.sin(temper.breath);
@@ -4657,7 +4800,7 @@ function frame(now){
    angles.x*=1-settle;angles.y*=1-settle;angles.z*=1-settle;
  }
  sceneParams.pose.value.setFromMatrix4(rotation.makeRotationFromEuler(angles));
- updateMouth(Math.max(faceAct.open,meal.open),Math.max(faceAct.lick,meal.lick),meal.kind==='water'&&meal.active);
+ updateMouth(Math.max(faceAct.open,meal.open,vowel),Math.max(faceAct.lick,meal.lick),meal.kind==='water'&&meal.active);
  if(table)table(meal);
  cameraFrame(dt);
  showOffer(act);

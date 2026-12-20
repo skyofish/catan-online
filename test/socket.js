@@ -121,8 +121,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const bare = await fetch(BASE + '/cat-time?from=hall', { redirect: 'manual' });
     assert.strictEqual(bare.headers.get('location'), '/cat-time/?from=hall');
     const catPage = await (await fetch(BASE + solo.path)).text();
-    assert.ok(catPage.includes('mikan-release') && catPage.includes('enter.js') && catPage.includes('id="mealPanel"'));
-    const assets = ['enter.js', 'game.js', 'cover.png', 'sun.png', 'coat.png', 'mikan.glb', '../farm/vendor/three.module.min.js'];
+    assert.ok(catPage.includes('name="mikan-release" content="20"') && catPage.includes('enter.js?v=20') && catPage.includes('id="mealPanel"'));
+    const assets = ['enter.js', 'game.js', 'cover.png', 'sun.png', 'coat.png', 'mikan.glb', 'mikan-sounds.mp3', 'SOUNDS.txt', '../farm/vendor/three.module.min.js'];
     for (const name of assets) {
       const r = await fetch(BASE + solo.path + name);
       assert.strictEqual(r.status, 200, name);
@@ -135,10 +135,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         const glb = JSON.parse(data.toString('utf8', 20, 20 + data.readUInt32LE(12)));
         assert.strictEqual(glb.skins[0].joints.length, 31);
         for (const action of ['kick', 'pounce', 'knead', 'curl', 'yawn', 'wash']) assert.ok(glb.animations.some(a => a.name === action));
+      } else if (name.endsWith('.mp3')) {
+        assert.strictEqual(r.headers.get('content-type'), 'audio/mpeg');
+        assert(data.length > 100000 && data.length < 1200000);
+        assert(data.toString('ascii', 0, 3) === 'ID3' || (data.readUInt16BE() & 0xffe0) === 0xffe0);
+        assert(data.equals(fs.readFileSync(path.join(__dirname, '../public/cat-time', name))));
+      } else if (name.endsWith('.txt')) {
+        assert(data.toString('utf8').includes('CC0'));
       } else if (name.endsWith('.png')) assert.strictEqual(data.readUInt32BE(), 0x89504e47);
       else assert.match(r.headers.get('content-type'), /javascript/);
     }
-    console.log('✓ 猫与时光单人入口、会话、在线人数、资源与模型');
+    console.log('✓ 猫与时光单人入口、会话、在线人数、录音包、资源与模型');
     assert.strictEqual((await http('GET', '/api/games')).status, 401, '未登录不能看游戏目录');
     const old = await fetch(BASE + '/?room=ABCDE', { redirect: 'manual' });
     assert.strictEqual(old.status, 302);

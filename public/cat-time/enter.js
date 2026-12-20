@@ -37,7 +37,7 @@ async function openGame() {
   try {
     await api('/api/session');
     connect();
-    await import('./game.js?v=19');
+    await import('./game.js?v=20');
   } catch (error) {
     if (error.status === 401 || error.status === 403) return login('请重新登录游戏厅');
     const retry = document.createElement('button');
