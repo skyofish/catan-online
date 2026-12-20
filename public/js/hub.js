@@ -28,6 +28,7 @@ const PREVIEW = [
   { id: 'farm', name: '青野牧歌', tagline: '在风吹过的原野上开荒种地、养鸡放牛、钓鱼采集，和朋友一起经营一座农场', players: '1–8 人', minutes: '随时进出' },
   { id: 'hunt', name: '雾夜追猎', tagline: '一名追猎者，四名求生者。修好发报机、打开大门，在雾里逃出生天', players: '1–5 人', minutes: '约 6 分钟' },
   { id: 'tank', name: '坦克大战：铁线防卫', tagline: '驾驶装甲战车，和队友守住信标，击退三波敌方坦克', players: '1–4 人', minutes: '约 4 分钟' },
+  { id: 'cat-time', name: '猫与时光', tagline: '在窗边陪橘子晒太阳、玩逗猫棒，摸到它眯起眼睛踩奶', players: '1 人', minutes: '随时进出' },
 ];
 
 // ---------------- 盒盖插画 ----------------
@@ -153,6 +154,7 @@ function huntArt() {
 }
 const ART = {
   catan: catanArt, dorm: dormArt, brass: brassArt, farm: farmArt, hunt: huntArt,
+  'cat-time': () => '<img src="/cat-time/cover.png" width="704" height="440" alt="" loading="lazy">',
   tank: () => '<img src="/tank/art/iron-line.jpg" alt="" loading="lazy">',
 };
 
@@ -161,6 +163,7 @@ function boxHTML(g, { preview = false } = {}) {
   const status = [];
   if (live.open) status.push(`${live.open} ${live.openLabel || '个房间等人加入'}`);
   if (live.playing) status.push(`${live.playing} 人正在玩`);
+  if (g.id === 'cat-time' && !live.playing) status.push('橘子正在窗边等你');
   const st = live.stats;
   const mine = live.mineText || (st && st.games ? `你玩过 ${st.games} 局，赢了 ${st.wins} 局` : '你还没有玩过');
   const href = live.myRoom ? `${g.path}?room=${encodeURIComponent(live.myRoom)}` : g.path;

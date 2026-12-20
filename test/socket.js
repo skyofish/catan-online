@@ -108,6 +108,37 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     // ---------- 平台：游戏目录、旧链接 ----------
     const games = (await http('GET', '/api/games', null, sRed)).data;
     assert.ok(games.platform && games.games.some((g) => g.id === 'catan' && g.path === '/catan/' && g.live), '平台应列出卡坦岛');
+    const solo = games.games.find((g) => g.id === 'cat-time');
+    assert.ok(solo && solo.path === '/cat-time/' && solo.live.playing === 0);
+    const catClient = await loginWS('猫与时光', sBlue, '/cat-time/ws');
+    const catTab = await loginWS('另一个标签页', sBlue, '/cat-time/ws');
+    const playing = async () => (await http('GET', '/api/games', null, sRed)).data.games.find(g => g.id === solo.id).live.playing;
+    assert.strictEqual(await playing(), 1, '单人游戏按账号统计在线人数');
+    catClient.ws.close();
+    catTab.ws.close();
+    for (let i = 0; i < 50 && await playing(); i++) await sleep(20);
+    assert.strictEqual(await playing(), 0);
+    const bare = await fetch(BASE + '/cat-time?from=hall', { redirect: 'manual' });
+    assert.strictEqual(bare.headers.get('location'), '/cat-time/?from=hall');
+    const catPage = await (await fetch(BASE + solo.path)).text();
+    assert.ok(catPage.includes('mikan-release') && catPage.includes('enter.js') && catPage.includes('id="mealPanel"'));
+    const assets = ['enter.js', 'game.js', 'cover.png', 'sun.png', 'coat.png', 'mikan.glb', '../farm/vendor/three.module.min.js'];
+    for (const name of assets) {
+      const r = await fetch(BASE + solo.path + name);
+      assert.strictEqual(r.status, 200, name);
+      const data = Buffer.from(await r.arrayBuffer());
+      if (name.endsWith('.glb')) {
+        assert.strictEqual(r.headers.get('content-type'), 'model/gltf-binary');
+        assert.strictEqual(r.headers.get('content-encoding'), 'gzip');
+        assert.strictEqual(data.toString('ascii', 0, 4), 'glTF');
+        assert.strictEqual(data.readUInt32LE(8), data.length);
+        const glb = JSON.parse(data.toString('utf8', 20, 20 + data.readUInt32LE(12)));
+        assert.strictEqual(glb.skins[0].joints.length, 31);
+        for (const action of ['kick', 'pounce', 'knead', 'curl', 'yawn', 'wash']) assert.ok(glb.animations.some(a => a.name === action));
+      } else if (name.endsWith('.png')) assert.strictEqual(data.readUInt32BE(), 0x89504e47);
+      else assert.match(r.headers.get('content-type'), /javascript/);
+    }
+    console.log('✓ 猫与时光单人入口、会话、在线人数、资源与模型');
     assert.strictEqual((await http('GET', '/api/games')).status, 401, '未登录不能看游戏目录');
     const old = await fetch(BASE + '/?room=ABCDE', { redirect: 'manual' });
     assert.strictEqual(old.status, 302);

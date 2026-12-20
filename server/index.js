@@ -125,7 +125,8 @@ const brass = require('./games/brass')(platform);
 const farm = require('./games/farm')(platform);
 const hunt = require('./games/hunt')(platform);
 const tank = require('./games/tank')(platform);
-const GAMES = { catan, dorm, brass, farm, hunt, tank };
+const catTime = require('./games/cat-time')(platform);
+const GAMES = { catan, dorm, brass, farm, hunt, tank, [catTime.id]: catTime };
 
 // 玩家当前状态（供各游戏的「邀请在线玩家」列表）：idle 空闲 / room 在某个游戏的房间里 / playing 对局中
 platform.presence = (userId) => {
@@ -193,6 +194,15 @@ const CATALOG = [
     players: '1–4 人',
     minutes: '约 4 分钟',
     features: ['同队守卫', '3 张原创战区', '手机可玩'],
+  },
+  {
+    id: catTime.id,
+    name: '猫与时光',
+    path: '/cat-time/',
+    tagline: '在窗边陪橘子晒太阳、玩逗猫棒，摸到它眯起眼睛踩奶',
+    players: '1 人',
+    minutes: '随时进出',
+    features: ['3D 互动', '手机可玩'],
   },
 ];
 
@@ -333,6 +343,7 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.glb': 'model/gltf-binary',
   '.jpg': 'image/jpeg',
   '.ico': 'image/x-icon',
   '.json': 'application/json',
@@ -366,6 +377,16 @@ function serveFile(req, res, file) {
     // 页面里的 {{PLATFORM_NAME}} 替换为平台名称
     let body = null;
     if (ext === '.html') body = Buffer.from(fs.readFileSync(file, 'utf8').replaceAll('{{PLATFORM_NAME}}', escHtml(PLATFORM_NAME)));
+    // 大模型走异步压缩流，避免在对局的事件循环里同步压缩整个文件。
+    if (ext === '.glb') {
+      headers.Vary = 'Accept-Encoding';
+      if (/\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
+        headers['Content-Encoding'] = 'gzip';
+        res.writeHead(200, headers);
+        if (req.method === 'HEAD') return res.end();
+        return require('node:stream').pipeline(fs.createReadStream(file), zlib.createGzip({ level: 4 }), res, () => {});
+      }
+    }
     // 文本类文件 gzip 压缩（按修改时间缓存）
     const gz = /gzip/.test(req.headers['accept-encoding'] || '') && /\.(js|css|html|svg|json)$/.test(ext) && st.size > 1024;
     if (gz) {
@@ -432,7 +453,7 @@ const server = http.createServer((req, res) => {
 
 // ======================= WebSocket =======================
 // /hub/ws：平台大厅（在线状态、接收邀请）；/ws：旧版卡坦岛地址
-const WS_ROUTES = { '/hub/ws': null, '/catan/ws': catan, '/dorm/ws': dorm, '/brass/ws': brass, '/farm/ws': farm, '/hunt/ws': hunt, '/tank/ws': tank, '/ws': catan };
+const WS_ROUTES = { '/hub/ws': null, '/catan/ws': catan, '/dorm/ws': dorm, '/brass/ws': brass, '/farm/ws': farm, '/hunt/ws': hunt, '/tank/ws': tank, '/cat-time/ws': catTime, '/ws': catan };
 
 const platformHandlers = {
   hello(conn, d) {
