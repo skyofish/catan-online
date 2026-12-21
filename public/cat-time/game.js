@@ -3642,43 +3642,60 @@ function createCatAudio(ctx,buffer,random=Math.random,observe=null){
  return {toggle,tick,hello,windowSound,breath,reply:()=>say('reply',ctx.currentTime,.79,1.25),get enabled(){return on;}};
 }
 
-// Audio is opt-in. A single fetch and decode is shared even if the user
-// toggles rapidly on a slow phone. Stale completions must never unmute.
+// Sound defaults on. A saved mute also skips the audio download.
 function connectCatSound(button,toast,canGreet){
- let ctx=null,mixer=null,pending=null,request=0,wanted=false;
- const refresh=()=>mixer?.toggle(wanted&&!document.hidden);
- async function enable(){
-    const id=++request;
-    wanted=!wanted;
-    button.setAttribute('aria-pressed',String(wanted));
-    if(!wanted){
-       button.removeAttribute('aria-busy');refresh();toast('声音已关闭');return;
+ const key='mikan.muted';
+ let ctx=null,mixer=null,pending=null,wanted=true,greet=true,visible=!document.hidden;
+ try{wanted=localStorage.getItem(key)!=='1';}catch{}
+ function refresh(){
+    if(!mixer)return;
+    const playing=wanted&&visible&&!document.hidden&&ctx.state==='running';
+    mixer.toggle(playing);
+    if(playing&&greet){
+       greet=false;
+       if(canGreet())mixer.hello();
     }
+ }
+ // Some browsers only unlock Web Audio inside a trusted input event.
+ function unlock(event){
+    if(!wanted||!ctx||ctx.state==='running'||button.contains(event.target))return;
+    ctx.resume().then(refresh).catch(()=>{});
+ }
+ async function start(){
+    button.setAttribute('aria-pressed',String(wanted));
+    if(!wanted){refresh();return;}
     try{
-       if(!ctx)ctx=new (window.AudioContext||window.webkitAudioContext)();
-       // iOS needs resume() during the actual gesture.
-       const ready=ctx.resume();
-       if(!pending){
-          toast('正在加载橘子的声音…',3);
-          pending=loadCatSound().then(bytes=>ctx.decodeAudioData(bytes))
-             .then(data=>createCatAudio(ctx,data)).catch(err=>{pending=null;throw err;});
+       if(!ctx){
+          ctx=new (window.AudioContext||window.webkitAudioContext)();
+          ctx.onstatechange=refresh;
        }
-       button.setAttribute('aria-busy','true');
-       const [,instance]=await Promise.all([ready,pending]);
-       if(id!==request)return;
-       mixer=instance;refresh();
-       if(!document.hidden&&canGreet())mixer.hello();
-       toast('声音已开启，试试「唤橘子」');
+       if(ctx.state!=='running')ctx.resume().then(refresh).catch(()=>{});
+       if(!pending){
+          button.setAttribute('aria-busy','true');
+          pending=loadCatSound().then(bytes=>ctx.decodeAudioData(bytes))
+             .then(data=>createCatAudio(ctx,data));
+       }
+       mixer=await pending;
+       refresh();
     }catch{
-       if(id!==request)return;
+       pending=null;
+       if(!wanted)return;
        wanted=false;refresh();button.setAttribute('aria-pressed','false');
        toast('暂时听不到橘子，再点喇叭试试',3);
-    }finally{if(id===request)button.removeAttribute('aria-busy');}
+    }finally{button.removeAttribute('aria-busy');}
  }
- button.onclick=enable;
- document.addEventListener('visibilitychange',refresh);
- window.addEventListener('pagehide',()=>mixer?.toggle(false));
- window.addEventListener('pageshow',refresh);
+ button.onclick=()=>{
+    wanted=!wanted;greet=wanted;
+    try{localStorage.setItem(key,wanted?'0':'1');}catch{}
+    toast(wanted?'声音已开启，试试「唤橘子」':'声音已关闭');
+    start();
+ };
+ for(const event of ['pointerdown','pointerup','touchend','keydown','click'])
+    document.addEventListener(event,unlock,{capture:true,passive:true});
+ document.addEventListener('visibilitychange',()=>{visible=!document.hidden;refresh();});
+ window.addEventListener('pagehide',()=>{visible=false;refresh();});
+ window.addEventListener('pageshow',()=>{visible=true;refresh();});
+ start();
  return {
    get enabled(){return !!mixer?.enabled;},
    breath(){return mixer?.breath()??null;},

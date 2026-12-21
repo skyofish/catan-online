@@ -149,7 +149,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const bare = await fetch(BASE + '/cat-time?from=hall', { redirect: 'manual' });
     assert.strictEqual(bare.headers.get('location'), '/cat-time/?from=hall');
     const catPage = await (await fetch(BASE + solo.path)).text();
-    assert.ok(catPage.includes('name="mikan-release" content="25"') && catPage.includes('enter.js?v=25.1') && catPage.includes('id="mealPanel"'));
+    assert.ok(catPage.includes('name="mikan-release" content="25"') && catPage.includes('enter.js?v=25.2') && catPage.includes('id="mealPanel"'));
+    assert.match(catPage, /id="sound"[^>]*aria-pressed="true"/);
     const assets = ['enter.js', 'game.js', 'cover.png', 'sun.png', 'coat.png', 'mikan.glb', 'mikan-sounds.mp3', 'SOUNDS.txt', 'vendor/three.module.min.js', 'vendor/three.core.min.js', 'vendor/THREE-LICENSE.txt'];
     for (const name of assets) {
       const r = await fetch(BASE + solo.path + name);
