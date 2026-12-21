@@ -1,7 +1,7 @@
 {
   "name": "朋友游戏厅",
   "short_name": "游戏厅",
-  "description": "和朋友一起玩的私人游戏厅：卡坦岛、猛鬼宿舍。",
+  "description": "和朋友一起玩卡坦岛、工业革命：伯明翰，或在猫与时光里陪陪橘子。",
   "start_url": "/",
   "scope": "/",
   "display": "fullscreen",

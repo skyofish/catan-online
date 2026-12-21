@@ -19,9 +19,8 @@ export function addBot(state, send, data) {
   const dialog = document.createElement('dialog');
   dialog.className = 'ai-picker';
   dialog.setAttribute('aria-labelledby', 'ai-title');
-  const role = data.role === 'hunter' ? '追猎者' : data.role === 'survivor' ? '求生者' : '玩家';
   dialog.innerHTML = `<form method="dialog">
-    <header><strong id="ai-title">添加 AI ${role}</strong><button value="" aria-label="取消添加">×</button></header>
+    <header><strong id="ai-title">添加 AI 玩家</strong><button value="" aria-label="取消添加">×</button></header>
     <p>选择难度即可加入，同一房间可混搭。</p>
     ${choices.map(key => {
       const [name, label, tip] = modes.get(key);

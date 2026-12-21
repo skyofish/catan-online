@@ -108,6 +108,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     // ---------- 平台：游戏目录、旧链接 ----------
     const games = (await http('GET', '/api/games', null, sRed)).data;
     assert.ok(games.platform && games.games.some((g) => g.id === 'catan' && g.path === '/catan/' && g.live), '平台应列出卡坦岛');
+    assert.deepStrictEqual(games.games.map(g => g.id), ['catan', 'brass', 'cat-time']);
+    const health = (await http('GET', '/health')).data;
+    assert.ok(health.ok && health.rooms === 0 && health.brassRooms === 0);
+    for (const id of ['farm', 'hunt', 'tank', 'dorm']) {
+      assert.ok(!Object.hasOwn(health, id === 'farm' ? 'farms' : id + 'Rooms'));
+      const oldInvite = await fetch(BASE + '/' + id + '/?room=ABCDE', { redirect: 'manual' });
+      assert.strictEqual(oldInvite.status, 302);
+      assert.strictEqual(oldInvite.headers.get('location'), '/', '下架游戏的房间号不得转到卡坦岛');
+      assert.strictEqual((await fetch(BASE + '/' + id + '/index.html')).status, 404);
+      assert.strictEqual((await http('GET', '/api/' + id + '/config', null, sRed)).status, 404);
+      await new Promise((resolve, reject) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${PORT}/${id}/ws`);
+        ws.onerror = resolve;
+        ws.onopen = () => { ws.close(); reject(new Error(id + ' 仍接受连接')); };
+      });
+    }
+    console.log('✓ 大厅仅展示三款游戏，已下架的页面、接口和联机入口均不可用');
     const solo = games.games.find((g) => g.id === 'cat-time');
     assert.ok(solo && solo.path === '/cat-time/' && solo.live.playing === 0);
     const pathMemory = '/api/cat-time/memory';
@@ -132,12 +149,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const bare = await fetch(BASE + '/cat-time?from=hall', { redirect: 'manual' });
     assert.strictEqual(bare.headers.get('location'), '/cat-time/?from=hall');
     const catPage = await (await fetch(BASE + solo.path)).text();
-    assert.ok(catPage.includes('name="mikan-release" content="25"') && catPage.includes('enter.js?v=25') && catPage.includes('id="mealPanel"'));
-    const assets = ['enter.js', 'game.js', 'cover.png', 'sun.png', 'coat.png', 'mikan.glb', 'mikan-sounds.mp3', 'SOUNDS.txt', '../farm/vendor/three.module.min.js'];
+    assert.ok(catPage.includes('name="mikan-release" content="25"') && catPage.includes('enter.js?v=25.1') && catPage.includes('id="mealPanel"'));
+    const assets = ['enter.js', 'game.js', 'cover.png', 'sun.png', 'coat.png', 'mikan.glb', 'mikan-sounds.mp3', 'SOUNDS.txt', 'vendor/three.module.min.js', 'vendor/three.core.min.js', 'vendor/THREE-LICENSE.txt'];
     for (const name of assets) {
       const r = await fetch(BASE + solo.path + name);
       assert.strictEqual(r.status, 200, name);
       const data = Buffer.from(await r.arrayBuffer());
+      if (name === 'game.js') assert.ok(data.toString().includes("import('./vendor/three.module.min.js')"));
       if (name.endsWith('.glb')) {
         assert.strictEqual(r.headers.get('content-type'), 'model/gltf-binary');
         assert.strictEqual(r.headers.get('content-encoding'), 'gzip');
@@ -152,7 +170,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         assert(data.toString('ascii', 0, 3) === 'ID3' || (data.readUInt16BE() & 0xffe0) === 0xffe0);
         assert(data.equals(fs.readFileSync(path.join(__dirname, '../public/cat-time', name))));
       } else if (name.endsWith('.txt')) {
-        assert(data.toString('utf8').includes('CC0'));
+        assert(data.toString('utf8').includes(name === 'SOUNDS.txt' ? 'CC0' : 'The MIT License'));
       } else if (name.endsWith('.png')) assert.strictEqual(data.readUInt32BE(), 0x89504e47);
       else assert.match(r.headers.get('content-type'), /javascript/);
     }

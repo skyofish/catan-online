@@ -1,4 +1,4 @@
-const loadThree=()=>import('../farm/vendor/three.module.min.js');
+const loadThree=()=>import('./vendor/three.module.min.js');
 const coatSrc='./coat.png',roomSrc='./sun.png';
 async function loadCatSound(){
   const res=await fetch('./mikan-sounds.mp3?v=25');

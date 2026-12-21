@@ -35,10 +35,9 @@ const budgets = {
   max: { tokens: 4096, timeout: 30000 },
 };
 const efforts = deepseek ? ['off', ...Object.keys(budgets)] : [];
-const realtimeEfforts = efforts.filter(key => key === 'off' || key === 'low');
-function validateEffort(value, realtime = false) {
+function validateEffort(value) {
   if (value == null || value === 'off') return 'off';
-  if (!(realtime ? realtimeEfforts : efforts).includes(value)) throw new Error('当前游戏不支持该 AI 推理档位');
+  if (!efforts.includes(value)) throw new Error('当前游戏不支持该 AI 推理档位');
   return value;
 }
 
@@ -81,7 +80,7 @@ function parseJSON(text) {
   return JSON.parse(s.slice(a, b + 1));
 }
 
-// system 默认为卡坦岛的提示词；其他游戏（如猛鬼宿舍）可传入自己的提示词，共用同一套并发控制与用量统计
+// system 默认为卡坦岛的提示词；工业革命可传入自己的提示词，共用同一套并发控制与用量统计
 async function ask(user, maxTokens = 200, system = SYSTEM, effort = 'off') {
   const budget = deepseek && budgets[validateEffort(effort)];
   const thinking = CFG.thinking || !!budget;
@@ -378,4 +377,4 @@ async function decide(g, pid, mem, onAsk = () => {}, effort) {
   return null;
 }
 
-module.exports = { efforts, realtimeEfforts, validateEffort, enabled, decide, publicStats, ask, CFG, SYSTEM };
+module.exports = { efforts, validateEffort, enabled, decide, publicStats, ask, CFG, SYSTEM };

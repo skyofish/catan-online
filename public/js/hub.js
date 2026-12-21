@@ -23,11 +23,7 @@ let pollTimer = null;
 // 本地备用的游戏目录（未登录时也能展示柜子里有什么）
 const PREVIEW = [
   { id: 'catan', name: '卡坦岛', tagline: '在小岛上开拓、交易、建造，率先拿到胜利分', players: '2–8 人', minutes: '约 60 分钟' },
-  { id: 'dorm', name: '猛鬼宿舍', tagline: '熄灯后猛鬼出没。躺平发育、造塔守门，活到天亮', players: '1–8 人', minutes: '约 10 分钟' },
   { id: 'brass', name: '工业革命：伯明翰', tagline: '运河与铁路的时代：建工厂、修线路、卖货物，成为伯明翰的工业大亨', players: '2–4 人', minutes: '约 60–120 分钟' },
-  { id: 'farm', name: '青野牧歌', tagline: '在风吹过的原野上开荒种地、养鸡放牛、钓鱼采集，和朋友一起经营一座农场', players: '1–8 人', minutes: '随时进出' },
-  { id: 'hunt', name: '雾夜追猎', tagline: '一名追猎者，四名求生者。修好发报机、打开大门，在雾里逃出生天', players: '1–5 人', minutes: '约 6 分钟' },
-  { id: 'tank', name: '坦克大战：铁线防卫', tagline: '驾驶装甲战车，和队友守住信标，击退三波敌方坦克', players: '1–4 人', minutes: '约 4 分钟' },
   { id: 'cat-time', name: '猫与时光', tagline: '在窗边陪橘子晒太阳、玩逗猫棒，摸到它眯起眼睛踩奶', players: '1 人', minutes: '随时进出' },
 ];
 
@@ -56,28 +52,6 @@ function catanArt() {
     <ellipse cx="160" cy="104" rx="104" ry="86" fill="#e7cf94" opacity=".9"/>
     ${hexes}
     <circle cx="160" cy="100" r="5.5" fill="#f6ecd2" stroke="#7a5531"/>
-  </svg>`;
-}
-// 猛鬼宿舍：熄灯后的走廊，尽头一只发光的眼睛
-function dormArt() {
-  let doors = '';
-  for (let i = 0; i < 4; i++) {
-    const x = 34 + i * 70;
-    doors += `<rect x="${x}" y="40" width="34" height="58" rx="2" fill="#1d1416" stroke="#3b2328" stroke-width="2"/>
-      <rect x="${x + 4}" y="46" width="26" height="14" fill="${i === 2 ? '#d8c27a' : '#120c0d'}" opacity="${i === 2 ? 0.55 : 1}"/>
-      <circle cx="${x + 28}" cy="72" r="2" fill="#6d5b4a"/>`;
-  }
-  return `<svg viewBox="0 0 320 200" aria-hidden="true">
-    <defs>
-      <radialGradient id="dorm-eye" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffd0d0"/><stop offset=".35" stop-color="#e0262c"/><stop offset="1" stop-color="#e0262c" stop-opacity="0"/></radialGradient>
-      <linearGradient id="dorm-floor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a1a1d"/><stop offset="1" stop-color="#0a0607"/></linearGradient>
-    </defs>
-    <rect x="0" y="100" width="320" height="100" fill="url(#dorm-floor)"/>
-    ${doors}
-    <path d="M0 100 H320" stroke="#4a2c31" stroke-width="2"/>
-    <g opacity=".9"><path d="M210 190 C200 150 214 118 236 112 C258 118 272 150 262 190 C252 182 246 192 236 184 C226 192 220 182 210 190 Z" fill="#d9d4cf" opacity=".18"/>
-      <circle cx="228" cy="134" r="9" fill="url(#dorm-eye)"/><circle cx="246" cy="134" r="9" fill="url(#dorm-eye)"/></g>
-    <path d="M60 170 l6 -3 l-2 8 l9 -5 M150 186 l8 -2 l-3 6" stroke="#7a1218" stroke-width="2" fill="none" opacity=".7"/>
   </svg>`;
 }
 // 工业革命：黄昏的工业城，烟囱、运河与铁路桥上的蒸汽机车
@@ -110,52 +84,9 @@ function brassArt() {
     <path d="M30 186 l24 -4 l6 4 l-24 4 Z" fill="#6a3d22"/>
   </svg>`;
 }
-// 青野牧歌：晴空、大朵积云、绿色山坡上的红顶小屋和一片田
-function farmArt() {
-  let rows = '';
-  for (let i = 0; i < 6; i++) rows += `<path d="M${40 + i * 18} 200 L${118 + i * 10} 150" stroke="#7a5234" stroke-width="5" opacity=".55"/>`;
-  let sprouts = '';
-  for (let i = 0; i < 14; i++) sprouts += `<circle cx="${70 + (i % 7) * 13 + Math.floor(i / 7) * 6}" cy="${170 + Math.floor(i / 7) * 12 - (i % 7) * 3}" r="3.2" fill="#8fd05a"/>`;
-  return `<svg viewBox="0 0 320 200" aria-hidden="true">
-    <defs>
-      <linearGradient id="farm-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3f8ad8"/><stop offset=".7" stop-color="#bfe0f2"/></linearGradient>
-      <linearGradient id="farm-hill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9ccf62"/><stop offset="1" stop-color="#6aa848"/></linearGradient>
-    </defs>
-    <rect width="320" height="200" fill="url(#farm-sky)"/>
-    <g fill="#fff" class="fcloud"><circle cx="220" cy="62" r="26"/><circle cx="248" cy="52" r="32"/><circle cx="278" cy="66" r="22"/><ellipse cx="250" cy="80" rx="52" ry="12" fill="#e2e8f4"/></g>
-    <path d="M0 120 L60 92 L110 108 L170 80 L230 104 L320 86 V200 H0 Z" fill="#8fa9c4" opacity=".8"/>
-    <path d="M0 150 C80 118 160 128 230 136 C270 140 300 132 320 128 V200 H0 Z" fill="url(#farm-hill)"/>
-    <path d="M30 200 L120 146 L190 150 L170 200 Z" fill="#9a6a44"/>
-    ${rows}${sprouts}
-    <g transform="translate(222 108)"><rect x="0" y="16" width="44" height="28" fill="#f4e6c8"/><path d="M-6 18 L22 -2 L50 18 Z" fill="#cf6a45"/><rect x="18" y="26" width="9" height="18" fill="#8a5a34"/><rect x="5" y="24" width="8" height="7" fill="#f7d58a"/><rect x="31" y="24" width="8" height="7" fill="#f7d58a"/><rect x="33" y="0" width="5" height="10" fill="#a8988a"/></g>
-    <g fill="#4f8a3f"><circle cx="290" cy="128" r="16"/><circle cx="302" cy="120" r="12" fill="#6fae4c"/><rect x="288" y="138" width="4" height="12" fill="#7a5538"/></g>
-    <g class="fgrass" stroke="#5a9a3c" stroke-width="2.5" stroke-linecap="round" fill="none"><path d="M200 196 q3 -14 -2 -24"/><path d="M210 198 q0 -16 6 -26"/><path d="M290 196 q-3 -14 2 -22"/></g>
-  </svg>`;
-}
-// 雾夜追猎：雾里的月亮、马戏团大篷的剪影、一盏发报机的灯，远处一双眼睛
-function huntArt() {
-  return `<svg viewBox="0 0 320 200" aria-hidden="true">
-    <defs>
-      <linearGradient id="hunt-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d1420"/><stop offset=".6" stop-color="#24364a"/><stop offset="1" stop-color="#4a5c66"/></linearGradient>
-      <radialGradient id="hunt-moon" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#f4f0dc"/><stop offset=".3" stop-color="#d8dcc8" stop-opacity=".7"/><stop offset="1" stop-color="#9ab0b8" stop-opacity="0"/></radialGradient>
-      <radialGradient id="hunt-lamp" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffe6a0"/><stop offset=".4" stop-color="#f0b040" stop-opacity=".5"/><stop offset="1" stop-color="#f0b040" stop-opacity="0"/></radialGradient>
-    </defs>
-    <rect width="320" height="200" fill="url(#hunt-sky)"/>
-    <circle cx="236" cy="54" r="58" fill="url(#hunt-moon)"/><circle cx="236" cy="54" r="20" fill="#f1eeda"/>
-    <g fill="#141c26"><path d="M20 150 L78 78 L136 150 Z"/><path d="M76 80 l2 -22 l2 22 Z"/><path d="M78 58 l14 5 l-14 5 Z" fill="#7a2c34"/>
-      <path d="M150 150 L176 112 L202 150 Z" opacity=".8"/><rect x="262" y="96" width="5" height="60"/><path d="M250 100 h30 v4 h-30 Z"/></g>
-    <path d="M0 150 C80 140 200 146 320 138 V200 H0 Z" fill="#0c1218"/>
-    <g class="hfog" fill="#b8c8cc" opacity=".16"><ellipse cx="90" cy="150" rx="120" ry="14"/><ellipse cx="250" cy="162" rx="110" ry="12"/></g>
-    <g transform="translate(118 150)"><rect x="-9" y="-12" width="18" height="12" fill="#3a2a1c"/><rect x="-1" y="-40" width="2" height="28" fill="#6a5a3a"/><circle cx="0" cy="-42" r="14" fill="url(#hunt-lamp)" class="hlamp"/><circle cx="0" cy="-42" r="3" fill="#ffe9a8"/></g>
-    <g transform="translate(96 150)" fill="#0a0e14"><circle cx="0" cy="-22" r="6"/><path d="M-5 -16 h10 l2 16 h-14 Z"/></g>
-    <g class="heyes" fill="#ff5a3a"><circle cx="286" cy="118" r="2.2"/><circle cx="296" cy="118" r="2.2"/></g>
-    <path d="M276 150 q4 -40 16 -44 q12 4 14 44 Z" fill="#0a0e14"/>
-  </svg>`;
-}
 const ART = {
-  catan: catanArt, dorm: dormArt, brass: brassArt, farm: farmArt, hunt: huntArt,
+  catan: catanArt, brass: brassArt,
   'cat-time': () => '<img src="/cat-time/cover.png" width="704" height="440" alt="" loading="lazy">',
-  tank: () => '<img src="/tank/art/iron-line.jpg" alt="" loading="lazy">',
 };
 
 function boxHTML(g, { preview = false } = {}) {
@@ -179,8 +110,6 @@ function boxHTML(g, { preview = false } = {}) {
   </li>`;
 }
 
-const EMPTY_BOX = `<li class="box empty"><div><b>下一款游戏</b>正在准备中</div></li>`;
-
 // ---------------- 视图 ----------------
 function show(view) {
   document.body.dataset.state = view;
@@ -196,7 +125,7 @@ function showLogin(notice) {
     ws.close();
     ws = null;
   }
-  $('#shelf-preview').innerHTML = PREVIEW.map((g) => boxHTML(g, { preview: true })).join('') + EMPTY_BOX;
+  $('#shelf-preview').innerHTML = PREVIEW.map((g) => boxHTML(g, { preview: true })).join('');
   try {
     notice = notice || sessionStorage.getItem('hub.notice');
     sessionStorage.removeItem('hub.notice');
@@ -223,7 +152,7 @@ async function loadHall() {
   try {
     const d = await api('/api/games');
     $('#online').innerHTML = `<span class="dot"></span>现在 ${d.online} 人在线`;
-    $('#shelf').innerHTML = d.games.map((g) => boxHTML(g)).join('') + EMPTY_BOX;
+    $('#shelf').innerHTML = d.games.map((g) => boxHTML(g)).join('');
   } catch (e) {
     if (e.status === 401) return showLogin('登录已过期，请重新进门');
   }

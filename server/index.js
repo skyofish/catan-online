@@ -120,13 +120,9 @@ function untrackConn(conn) {
 // ======================= 游戏模块 =======================
 const platform = { db, userConns, HttpError, requireUser, tts };
 const catan = require('./games/catan')(platform);
-const dorm = require('./games/dorm')(platform);
 const brass = require('./games/brass')(platform);
-const farm = require('./games/farm')(platform);
-const hunt = require('./games/hunt')(platform);
-const tank = require('./games/tank')(platform);
 const catTime = require('./games/cat-time')({ ...platform, readBody, rateLimit });
-const GAMES = { catan, dorm, brass, farm, hunt, tank, [catTime.id]: catTime };
+const GAMES = { catan, brass, [catTime.id]: catTime };
 
 // 玩家当前状态（供各游戏的「邀请在线玩家」列表）：idle 空闲 / room 在某个游戏的房间里 / playing 对局中
 platform.presence = (userId) => {
@@ -151,15 +147,6 @@ const CATALOG = [
     features: ['4 / 6 / 8 人地图', '内置电脑与 AI 玩家', '房间语音'],
   },
   {
-    id: 'dorm',
-    name: '猛鬼宿舍',
-    path: '/dorm/',
-    tagline: '熄灯后猛鬼出没。躺平发育、造塔守门，活到天亮',
-    players: '1–8 人',
-    minutes: '约 10 分钟',
-    features: ['合作塔防', '四种难度', '电脑与 AI 队友'],
-  },
-  {
     id: 'brass',
     name: '工业革命：伯明翰',
     path: '/brass/',
@@ -167,33 +154,6 @@ const CATALOG = [
     players: '2–4 人',
     minutes: '约 60–120 分钟',
     features: ['新手教程', '内置电脑与 AI 玩家', '房间语音'],
-  },
-  {
-    id: 'farm',
-    name: '青野牧歌',
-    path: '/farm/',
-    tagline: '在风吹过的原野上开荒种地、养鸡放牛、钓鱼采集，和朋友一起经营一座农场',
-    players: '1–8 人',
-    minutes: '随时进出',
-    features: ['3D 手绘风原野', '四季与天气', '农场长期存档', '手机可玩'],
-  },
-  {
-    id: 'hunt',
-    name: '雾夜追猎',
-    path: '/hunt/',
-    tagline: '一名追猎者，四名求生者。修好发报机、打开大门，在雾里逃出生天',
-    players: '1–5 人',
-    minutes: '约 6 分钟',
-    features: ['3D 非对称对抗', '6 名求生者 · 3 名追猎者', '3 张地图', '电脑与 AI 玩家', '手机可玩'],
-  },
-  {
-    id: 'tank',
-    name: '坦克大战：铁线防卫',
-    path: '/tank/',
-    tagline: '驾驶装甲战车，和队友守住信标，击退三波敌方坦克',
-    players: '1–4 人',
-    minutes: '约 4 分钟',
-    features: ['同队守卫', '3 张原创战区', '手机可玩'],
   },
   {
     id: catTime.id,
@@ -424,7 +384,7 @@ function serveFile(req, res, file) {
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
-  if (url.pathname === '/health') return sendJSON(res, 200, { ok: true, online: userConns.size, rooms: catan.rooms.size, dormRooms: dorm.rooms.size, brassRooms: brass.rooms.size, farms: farm.rooms.size, huntRooms: hunt.rooms.size, tankRooms: tank.rooms.size, uptime: process.uptime() | 0 });
+  if (url.pathname === '/health') return sendJSON(res, 200, { ok: true, online: userConns.size, rooms: catan.rooms.size, brassRooms: brass.rooms.size, uptime: process.uptime() | 0 });
   if (url.pathname === '/api/tts' && req.method === 'POST') return void handleTts(req, res);
   if (url.pathname.startsWith('/api/')) return void handleApi(req, res, url);
 
@@ -439,11 +399,13 @@ const server = http.createServer((req, res) => {
   if (p === '/' && url.searchParams.get('room')) return redirect(res, `/catan/?room=${encodeURIComponent(url.searchParams.get('room'))}`);
   if (p === '/admin' || p === '/admin/') p = '/admin.html';
   else if (p === '/') p = '/index.html';
-  else if (/^\/[a-z0-9-]+$/.test(p) && GAMES[p.slice(1)]) return redirect(res, `${p}/${url.search}`, 301);
+  else if (/^\/[a-z0-9-]+$/.test(p) && Object.hasOwn(GAMES, p.slice(1))) return redirect(res, `${p}/${url.search}`, 301);
   else if (!path.extname(p)) {
     // 游戏内的前端路由回到该游戏的页面
     const game = p.split('/')[1];
-    p = GAMES[game] ? `/${game}/index.html` : '/index.html';
+    // 失效的游戏邀请回到大厅，避免旧房间号被当作卡坦岛邀请。
+    if (!Object.hasOwn(GAMES, game)) return redirect(res, '/');
+    p = `/${game}/index.html`;
   }
   const file = path.normalize(path.join(PUBLIC, p));
   if (!file.startsWith(PUBLIC)) {
@@ -455,7 +417,8 @@ const server = http.createServer((req, res) => {
 
 // ======================= WebSocket =======================
 // /hub/ws：平台大厅（在线状态、接收邀请）；/ws：旧版卡坦岛地址
-const WS_ROUTES = { '/hub/ws': null, '/catan/ws': catan, '/dorm/ws': dorm, '/brass/ws': brass, '/farm/ws': farm, '/hunt/ws': hunt, '/tank/ws': tank, '/cat-time/ws': catTime, '/ws': catan };
+const WS_ROUTES = { '/hub/ws': null, '/ws': catan };
+for (const [id, game] of Object.entries(GAMES)) WS_ROUTES[`/${id}/ws`] = game;
 
 const platformHandlers = {
   hello(conn, d) {
@@ -507,7 +470,9 @@ attachWS(server, Object.keys(WS_ROUTES), (conn, req) => {
     let h = platformHandlers[m.t];
     let target = null;
     // 回复邀请：交给发出邀请的那个游戏（在任何页面都可能收到别的游戏的邀请）
-    const fwd = HUB_FORWARD.has(m.t) && m.d && GAMES[m.d.game];
+    const inviteGame = HUB_FORWARD.has(m.t) && m.d?.game;
+    if (inviteGame && !Object.hasOwn(GAMES, inviteGame)) return;
+    const fwd = inviteGame && GAMES[inviteGame];
     if (!h && fwd) {
       target = fwd;
       h = target.handlers[m.t];

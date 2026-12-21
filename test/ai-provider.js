@@ -33,7 +33,7 @@ async function run() {
   await Promise.all(['low', 'max', 'high', 'off'].map(mode => ai.ask('test', 80, ai.SYSTEM, mode)));
   assert.deepEqual(requests, [['enabled', 'low', 1024], ['enabled', 'max', 4096],
     ['enabled', 'high', 2048], ['disabled', undefined, 80]]);
-  assert.throws(() => ai.validateEffort('max', true), /档位/);
+  assert.equal(ai.validateEffort('max'), 'max');
   assert.throws(() => ai.validateEffort('medium'), /档位/);
   assert.equal(ai.validateEffort(undefined), 'off');
   global.fetch = async () => Response.json({error:{message:'fake-secret'}}, {status:429});
