@@ -1,7 +1,7 @@
 const loadThree=()=>import('../farm/vendor/three.module.min.js');
 const coatSrc='./coat.png',roomSrc='./sun.png';
 async function loadCatSound(){
-  const res=await fetch('./mikan-sounds.mp3?v=20');
+  const res=await fetch('./mikan-sounds.mp3?v=25');
   if(!res.ok)throw Error('声音载入失败 '+res.status);
   return res.arrayBuffer();
 }
@@ -21,10 +21,10 @@ async function loadModel(){
 }
 // All body measurements stay constant. Only the articulated pose changes.
 const vert=`
-uniform float clockT,blink,relax,touched,swish,tingle,sniff;
+uniform float clockT,blink,relax,touched,swish,tingle,sniff,lidOffset,velvet;
 uniform vec2 earTurn,toes;
-uniform vec3 contact,nudge;
-uniform float contentment,tailFreedom,gape;
+uniform vec3 contact,nudge,scrub;
+uniform float contentment,tailFreedom,gape,respiration;
 #ifdef WHISKER
   uniform float framePixels;
   attribute vec3 wire,ribbon;
@@ -155,26 +155,32 @@ void main(){
       p.y-=ear*(.033*relax+flick*.45+.051*gape+.195*listen);
       p.z+=ear*(.017*sin(clockT*2.+side)-.85*flick-.38*listen);
       vec2 eye=vec2(abs(p.x)-.272,p.y-3.702);
-      float muzzle=exp(-sqM(vec2((p.y-3.4)*6.,(p.z-2.98)*4.)));
+      // The oral cavity is joined to the lip cut at y <= 3.267. Keep that
+      // edge welded while the pads rise, including on the first lick frame.
+      float aboveLip=smoothstep(3.268,3.329,p.y);
+      float muzzle=aboveLip*exp(-sqM(vec2((p.y-3.4)*6.,(p.z-2.98)*4.)));
       muzzle*=1.-smoothstep(.0,.1,gape);
       p.y+=muzzle*(.018*sniff+.019*relax);
       p.z+=muzzle*.018*sniff;
       // The paired whisker pads lift as the cheeks tighten. Fade before
       // the jaw cut, and move the roots and the soft coat together.
       vec2 padXY=vec2((abs(p.x)-.146)*8.6,(p.y-3.354)*11.2);
-      float pad=exp(-dot(padXY,padXY))*smoothstep(2.67,2.88,p.z);
-      float raise=pad*(.018+.016*relax+.009*sniff)*(1.-smoothstep(.02,.33,gape));
+      float pad=aboveLip*exp(-dot(padXY,padXY))*smoothstep(2.67,2.88,p.z);
+      float plump=aboveLip*exp(-sqM(padXY*.76))*smoothstep(2.65,2.87,p.z)*(1.-smoothstep(.02,.33,gape));
+      float raise=(pad*(.018+.016*relax+.009*sniff)+.014*plump)*(1.-smoothstep(.02,.33,gape));
+      p.x+=side*plump*.014;
+      p.y+=.0065*plump*relax;
       p.z+=raise;p.y+=raise*.42;
       n=normalize(n+vec3(vec2(side*15.,16.)*padXY*raise,0.));
       p.x+=side*.011*muzzle*relax;
-      p.z-=.014*blink*exp(-dot(eye,eye)*60.)*smoothstep(2.43,2.65,p.z);
+      p.z-=.014*clamp(blink+lidOffset*side,0.,1.)*exp(-dot(eye,eye)*60.)*smoothstep(2.43,2.65,p.z);
       #if !defined(EYES) && !defined(WHISKER)
       // Let the skin ride over the corneal cap when the lids meet. Both
       // upper and lower edges stay pinned at the two corners of each eye.
       if(p.z>2.48&&abs(eye.x)<.154&&abs(eye.y)<.122){
         vec2 uvEye=vec2(eye.x,eye.y-.15*eye.x-.006*side)/vec2(.125,.084);
         float cap=max(0.,1.-dot(uvEye,uvEye));
-        float lift=blink*(.032+.006*relax);
+        float lift=clamp(blink+lidOffset*side,0.,1.)*(.032+.006*relax);
         p.z+=lift*cap*cap;
         n=normalize(n+vec3(lift*4.*cap*uvEye/vec2(.125,.084),0.));
       }
@@ -186,14 +192,18 @@ void main(){
         float twitch=sweep*sin(ribbon.z*1.84+clockT*5.3+7.*side);
         p.z+=twitch*(.006+.018*sniff);
         p.y+=twitch*(.004+.009*tingle);
+        float pressure=step(.001,side*contact.x)*scrub.z*sweep;
+        p.y+=pressure*(.087*scrub.y+.035*relax);
+        p.x+=pressure*.039*scrub.x;
+        p.z-=pressure*(.083+.044*abs(scrub.x));
       #endif
       p=mix(p,pose*(p-pivot)+pivot+nudge,neck);
       n=normalize(mix(n,pose*n,neck));
     }
     float rib=smoothstep(1.53,2.46,p.y)*exp(-pow(abs(p.z-.75),2.));
     #ifndef WHISKER
-    float breath=sin(2.28*clockT+.27*sin(1.15*clockT));
-    p+=n*rib*(.010+.003*contentment)*breath;
+    float breath=2.*respiration-1.;
+    p+=n*rib*(.013+.007*contentment)*breath;
     #endif
     #ifdef WHISKER
       // Shift each whisker as a strand, never by its radial tube normals.
@@ -263,7 +273,7 @@ void main(){
       strand=normalMatrix*(strandAxis+n*bend*(1.-2.*tip));
     #endif
     height=p.y;
-    p.y=max(0.,p.y);
+    p.y=max(-.058,p.y);
     vec4 pos=modelViewMatrix*vec4(p,1.);
     N=normalize(normalMatrix*n);V=-pos.xyz;
     #ifdef WHISKER
@@ -293,7 +303,7 @@ uniform sampler2D atlas,coat,windowMap,follicles;
 varying vec3 fibre;
 #endif
 varying float height;
-uniform float blink,relax,pupil,day,gape;
+uniform float blink,relax,pupil,day,gape,lidOffset,velvet;
 uniform vec3 sky;
 vec3 daylightTint(vec3 color,vec3 normal){
     float lamp=smoothstep(-.42,.87,dot(normal,vec3(.77,.48,.31)));
@@ -413,7 +423,12 @@ vec3 eyelids(vec2 px,vec3 skin,vec3 n){
     float top=-19.6*pow(arch,.63);
     float bot=18.8*pow(arch,.70);
     float mid=-(3.1+3.38*relax)*arch+2.35*side*x*arch;
-    float closed=clamp(.068+.932*blink+.047*side*blink*(1.-blink)+.038*relax*(1.-blink),0.,1.);
+    float lidBlink=clamp(blink+side*lidOffset,0.,1.);
+    // Lift the lower lid at rest. Relax the inner corners of the upper
+    // lid, without changing either the eye spacing or the tear ducts.
+    float closed=clamp(.054+.946*lidBlink+(.059*velvet+.036*relax)*(1.-lidBlink),0.,1.);
+    top+=velvet*arch*(.36+2.32*side*x);
+    bot-=velvet*arch*(1.26+.75*side*x);
     float upper=mix(top,mid,closed),lower=mix(bot,mid,closed);
     float a=q.y-upper,b=lower-q.y;
     float edge=min(a,b);
@@ -529,7 +544,7 @@ vec3 eyelids(vec2 px,vec3 skin,vec3 n){
       glaze+=skyTint*vec3(.62,.83,1.)*exp(-sq((b-2.06)/.54)-sq((q.x+8.63+5.5*reflection.x)/5.6))*.34;
       glaze*=1.-.33*sky.y-.37*sky.z;
       glaze+=vec3(1.,.696,.366)*sky.y*.86*exp(-orb((k-vec2(6.3,-7.5))/vec2(2.2,2.59)));
-      iris+=glaze*visibility;
+      iris+=glaze*visibility*(1.+.14*velvet);
       iris+=vec3(.063,.034,.012)*exp(-sq((r-17.2)/1.5))*smoothstep(8.,16.,p.y);
       return mix(skin,iris,smoothstep(.28,1.67,edge));
     #endif
@@ -553,7 +568,7 @@ void main(){
                  470.5+2.5*y+1.9*smoothstep(54.,130.,y));
     float front=smoothstep(2.29,2.58,P.z)*smoothstep(66.,82.,y)*(1.-smoothstep(137.,160.,y));
     #ifdef EYES
-      if(blink>.989)discard;
+      if(blink+sign(P.x)*lidOffset>.989)discard;
       front=1.;
     #endif
     if(front>.0)base=mix(base,eyelids(px,readArt(px),n),front);
@@ -609,10 +624,10 @@ void main(){
       float front=smoothstep(2.62,2.79,P.z);
       // Root shadows and the philtrum sit below the guard hairs.
       float dots=texture2D(follicles,(P.xy-vec2(-.32,3.24))/vec2(.64,.24)).r;
-      dots*=.59+.29*fuzz(vec2(x,y)*.68);
+      dots*=.73+.31*fuzz(vec2(x,y)*.68);
       float cleft=exp(-sq((x-.19*sin(.31*y))/.791)-sq((y-131.1)/6.76));
       float glow=exp(-sq((ax-1.11)/.62)-sq((y-127.6)/5.7));
-      col*=1.-front*(dots*vec3(.215,.312,.336)+cleft*vec3(.097,.161,.157));
+      col*=1.-front*(dots*vec3(.247,.343,.362)+cleft*vec3(.097,.161,.157));
       col+=front*glow*vec3(.056,.039,.036);
       // The upper and lower edges share the exact cut made by splitLips.
       float lip=3.235+.032*exp(-sq(P.x/.183))-.025*exp(-sq((abs(P.x)-.098)/.075))+.015*exp(-sq((abs(P.x)-.21)/.066));
@@ -699,6 +714,293 @@ function createCatResponse(){
     return {approach,blink,purr,side,announce};
   }
   return {point,release,cancel,sample};
+}
+
+// Short, interruptible responses. All times are in animation seconds.
+// Positive X is anatomical left, even when the player orbits the cat.
+function createCloseness(){
+ let sniff=-10,boopX=0,boopY=0,hover=0,armed=true,area='',since=-10,accepted=0;
+ let peek=-10,cheek=1,paw=-10,pawSide=1,front=true,ear=-10,earSide=1;
+ let callAt=-20,calls=0,lick=-10,lickX=0,visit=-10,visitAgain=0,nextLick=0;
+ let firstLook=true,interest=-10,stopAt=-10,stroked=false;
+ const clamp=x=>Math.max(0,Math.min(1,x));
+ const smooth=x=>clamp(x)**2*(3-2*clamp(x));
+ const pulse=(x,a,b)=>Math.exp(-(((x-a)/b)**2));
+ const windowAt=(x,a,b,c,d)=>smooth((x-a)/(b-a))*(1-smooth((x-c)/(d-c)));
+ const s={sniff:0,boop:0,dx:0,dy:0,peek:0,side:1,bump:0,press:0,chin:0,ear:0,listen:0,
+   paw:0,pawSide:1,front:true,scratch:0,scratchSide:1,lick:0,lickX:0,flex:0,stretch:0,
+   close:0,curious:0,look:0,notice:'',remember:'',sway:0,active:false,call,begin,release,
+   reset,step,comeNear,welcome};
+ function reset(){
+   peek=sniff=paw=ear=lick=visit=interest=-10;
+   hover=accepted=0;area='';armed=true;stroked=false;
+ }
+ function begin(t,z,p){
+   area=z;since=t;accepted=0;peek=visit=lick=-10;stroked=false;
+   if(z==='鼻尖'){
+     sniff=t-.26;boopX=p.x*.35;boopY=.012;armed=false;
+   }else sniff=-10;
+   if(z==='爪子'&&t-paw>1.65){
+     paw=t;pawSide=p.x<0?-1:1;front=p.z>.5;
+   }
+   if(z==='耳朵')earSide=p.x<0?-1:1;
+ }
+ function release(t,good,automatic){
+   if(automatic&&good&&accepted>.68&&accepted<3.35&&t-lick>1.1&&
+      (area==='脸颊'||area==='下巴'||area==='头顶')){
+      peek=t; // One lid lifts before the chin comes looking for the finger.
+   }
+   area='';stroked=false;accepted=0;
+ }
+ function call(t,automatic){
+   calls=automatic&&t-callAt<7.2?calls+1:1;callAt=t;
+   if(calls===1)return 'walk';
+   ear=t;earSide*=-1;
+   return calls===2?'answer':'listen';
+ }
+ function welcome(t,play){if(firstLook){interest=t;firstLook=false;if(play)ear=t;}}
+ function comeNear(t){
+   if(t>=visitAgain){visit=t;visitAgain=t+52;}
+ }
+ function step(dt,t,{hand,zone,aim,still,auto,ready,busy,guard,warmth,playful,calm}){
+   const ease=h=>1-Math.exp(-dt*h);
+   const track=(key,w,h=12)=>{
+     s[key]+=(w-s[key])*ease(h);
+     if(Math.abs(s[key])<.00001)s[key]=0;
+   };
+   const free=!busy&&ready&&guard<.44;
+   const ok=free&&hand.live&&hand.quality>.61&&area;
+   s.notice='';s.remember='';
+   if(busy||guard>.54){reset();s.lick=0;}
+   if(hand.live&&area&&zone!==area){
+     area=zone;since=t;accepted=0;stroked=false;
+     if(zone==='耳朵')earSide=hand.side;
+   }
+   const near=aim&&Math.abs(aim.x)<.81&&aim.y>.58&&aim.y<1.49;
+   if(!near||!still)armed=true;
+   if(auto&&free&&near&&still&&armed&&!hand.live){
+     hover+=dt;
+     if(hover>.46){
+       sniff=t;boopX=.114*aim.x;boopY=.088*(aim.y-.91);
+       armed=false;hover=0;s.notice='smell';
+     }
+   }else hover=0;
+   if(hand.live&&area){
+     if(ok){
+       const prior=accepted;accepted+=dt;
+       if(Math.abs(hand.center.x)>.061)cheek=hand.side;
+       if(accepted>=.68&&prior<.68){
+         s.remember=zone==='脸颊'?(cheek<0?'right':'left'):zone==='下巴'?'chin':
+                    zone==='头顶'?'head':zone==='后背'?'back':'';
+       }
+       // The tongue can only reach the lower part of the face.
+       if(auto&&t>=nextLick&&zone==='下巴'&&accepted>1.86-.37*calm&&
+          warmth>.28&&Math.abs(hand.center.x)<.29&&hand.sweep<.25){
+         lick=t;nextLick=t+18;lickX=hand.center.x;s.notice='kiss';
+       }
+       if(hand.sweep>.22){stroked=true;stopAt=t;}
+       if(auto&&stroked&&t-stopAt>.31&&accepted>.56&&zone==='脸颊'){
+          peek=t-.13;stroked=false;
+       }
+     }else{accepted=0;stroked=false;lick=-10;}
+   }
+   if(!auto)peek=visit=interest=-10;
+   const active=free&&auto;
+   const dtN=t-sniff,dtW=t-peek,dtP=t-paw,dtE=t-ear;
+   const chin=ok&&zone==='下巴',side=ok&&zone==='脸颊';
+   const press=side?smooth(accepted/1.38)*(.82+.18*Math.sin(accepted*3.64)):0;
+   track('chin',chin?smooth(accepted/2.4):0,5);
+   track('press',press,8);track('sway',press*cheek,7);
+   track('peek',active?pulse(dtW,.61,.30):0,21);
+   track('bump',active?windowAt(dtW,.46,1.04,1.26,1.94):0);
+   s.side=cheek;
+   track('sniff',free?Math.max(pulse(dtN,.39,.076),pulse(dtN,.65,.088)):0,31);
+   track('boop',free?windowAt(dtN,.04,.91,1.08,1.65):0);
+   s.dx=s.boop*boopX;s.dy=s.boop*boopY;
+   track('ear',pulse(dtE,.13,.091)+.46*pulse(dtE,.37,.102),29);
+   s.listen=earSide*s.ear;
+   s.pawSide=pawSide;s.front=front;
+   track('paw',free?windowAt(dtP,.026,.23,.44,.84):0,26);
+   track('stretch',active?windowAt(dtP,.91,1.34,1.56,2.11):0,16);
+   const root=ok&&zone==='耳朵'&&hand.center.y<4.29;
+   const scratch=root?windowAt(t-since,.55,.79,1.53,1.91):0;
+   s.scratchSide=earSide;
+   track('scratch',scratch*(.6+.4*Math.sin(19*(t-since))),29);
+   track('flex',ok&&warmth>.25?smooth(accepted/.94)*(.5+.5*Math.sin(t*4.87+.7)):0,13);
+   s.lickX=lickX;
+   track('lick',active?windowAt(t-lick,.09,.24,.285,.51):0,38);
+   track('close',auto&&!busy?windowAt(t-visit,.25,1.31,2.12,3.37):0,7);
+   track('curious',active?windowAt(t-interest,.07,.66,1.95,2.76):0);
+   s.look=s.curious*(.48+.52*playful);
+   s.active=s.boop>.04||s.peek>.04||s.paw>.05||s.stretch>.06||s.close>.05;
+   return s;
+ }
+ return s;
+}
+
+// Layer on the current pose. The palette is rebuilt every frame by motion;
+// never accumulate bone offsets in the bind pose or across interruptions.
+function createTouchRig(T,m,k){
+ const pads=['paw.R','paw.L','hind_paw.R','hind_paw.L'].map(name=>m.index[name]);
+ const toe=new T.Vector2(),loads=pads.map(()=>new T.Vector4());
+ const mat=new T.Matrix4(),pivot=new T.Vector3(),r=new T.Matrix4();
+ let press=0;
+ function move(id,x,y,z){
+    for(const a of [m.world[id].elements,m.palette[id].elements]){a[12]+=x;a[13]+=y;a[14]+=z;}
+ }
+ function tilt(id,axis,angle,origin=id){
+    pivot.setFromMatrixPosition(m.world[origin]);
+    if(axis==='x')r.makeRotationX(angle);else r.makeRotationY(angle);
+    mat.makeTranslation(-pivot.x,-pivot.y,-pivot.z).premultiply(r);
+    mat.elements[12]+=pivot.x;mat.elements[13]+=pivot.y;mat.elements[14]+=pivot.z;
+    m.world[id].premultiply(mat);m.palette[id].premultiply(mat);
+ }
+ function step(dt,time,s,warm,carpet,active){
+    const loose=(1-m.curl)*(1-m.belly)*(1-m.loaf);
+    const stand=loose*(1-m.down)*(1-m.bow);
+    const lean=s.sway*.055*loose;
+    // Transfer weight through the scapulae, leaving planted wrists alone.
+    if(lean||s.chin){
+       move(m.index.neck,lean,.034*s.chin,.024*s.chin);
+       move(m.index.chest,lean*.67,.017*s.chin,.017*s.chin);
+       move(m.index.ribs,lean*.34,.008*s.chin,0);
+       move(m.index['scapula.L'],lean*.29,-.31*lean,0);
+       move(m.index['scapula.R'],lean*.29,.31*lean,0);
+    }
+    if(s.paw+s.stretch>.001){
+       const j=pads[(s.front?0:2)+(s.pawSide>0?1:0)];
+       const weight=loose*(s.front?1:stand*(1-m.sit));
+       const up=.171*s.paw+.047*s.stretch,reach=.153*s.stretch-.132*s.paw;
+       move(j,.024*s.pawSide*s.stretch*weight,up*weight,reach*weight);
+       move(j-1,.012*s.pawSide*s.stretch*weight,.54*up*weight,.4*reach*weight);
+       tilt(j,'x',.145*weight*(s.paw-.6*s.stretch));
+       move(m.index.chest,-.044*weight*s.pawSide*s.paw,.013*s.paw*weight,0);
+    }
+    if(s.scratch>.001){
+       const j=pads[s.scratchSide<0?2:3],a=s.scratch*loose*(1-.79*m.sit);
+       move(j,.069*s.scratchSide*a,.142*a,.147*a);
+       move(j-1,.045*s.scratchSide*a,.077*a,.075*a);
+       move(j-2,.025*s.scratchSide*a,.042*a,.068*a);
+       tilt(j,'x',.173*a);
+    }
+    const swing=stand*(1-m.sit)*(1-.86*m.strength);
+    if(swing>.001){
+       // Two joints turn the whole downstream chain, preserving tail length.
+       const base=m.index.tail01,tip=m.index.tail05;
+       const slow=(.175*Math.sin(.97*time)+.143*Math.sin(.68*time+1.4)+.19*s.curious)*swing;
+       const flick=.38*swing*(s.listen+.68*s.bump*s.side+.47*warm*Math.sin(3.8*time));
+       for(let j=base+1;j<=m.index.tail08;j++)tilt(j,'y',slow,base);
+       for(let j=tip+1;j<=m.index.tail08;j++)tilt(j,'y',flick,tip);
+    }
+    // Spring back at the last point of contact rather than chasing a raised foot.
+    const sink=carpet&&!active&&!k.active?loose*(1-m.bow):0;
+    toe.copy(k.splay);
+    let peak=0;
+    for(let i=0;i<4;i++){
+       const j=pads[i],b=m.world[j].elements,l=loads[i];
+       const h=Math.max(0,b[13]-(i<2?.154:.159));
+       // Keep the gait's landing time. A moving toe must clear the
+       // fabric before the planted weight can act on it.
+       const support=1-touchEase(h/.015);
+       const w=sink*support*(.067+.29*m.down+.19*m.sit+.061*warm);
+       if(w>.001){l.x=b[12];l.y=b[14]+.01;}
+       l.z+=(w-l.z)*(1-Math.exp(-dt*(w>l.z?22:13)));
+       if(l.z<.0005)l.z=0;
+       peak=Math.max(peak,l.z);
+       if(l.z>0){
+          const weight=l.z*support;
+          move(j,0,-.089*weight,0);move(j-1,0,-.038*weight,0);
+       }
+       if(i<2&&!k.active)toe.setComponent(i,.29*l.z+(.45*s.flex+.24*s.stretch*(s.pawSide===(i?1:-1)))*loose);
+    }
+    press=peak;
+ }
+ return {step,loads,toe,get loaded(){return press>.001;}};
+}
+
+// Optional brief pulses at inhalation and paw contact on supported phones.
+function createPulse(button){
+ let on=false,next=0,last=-10,held=false;
+ function pulse(duration){
+    try{navigator.vibrate(duration);}catch{button.classList.add('off');on=false;}
+ }
+ const supported=typeof navigator.vibrate==='function'&&matchMedia('(pointer: coarse)').matches;
+ if(supported){
+    button.classList.remove('off');
+    try{on=localStorage.getItem('mikan.touch')==='on';}catch{}
+    button.setAttribute('aria-pressed',String(on));
+    button.onclick=()=>{
+       on=!on;
+       button.setAttribute('aria-pressed',String(on));
+       try{localStorage.setItem('mikan.touch',on?'on':'off');}catch{}
+       pulse(on?12:0);
+    };
+ }
+ return (t,live,comfort,breath,beat)=>{
+    if(!on||!live||document.hidden){held=false;return;}
+    if(!held){held=true;next=t+.29;last=breath;}
+    if(t>=next&&comfort>.24&&(beat||breath>.5&&last<=.5)){
+       pulse(Math.round(7+5*comfort));next=t+.36;
+    }
+    last=breath;
+ };
+}
+
+// The host supplies an authenticated, account-scoped adapter. The standalone
+// game has a different store and never uses an online player's preferences.
+function createFamiliarity(account=globalThis.mikanAccount){
+ const key='mikan.private.v1';
+ const names=['chin','left','right','head','back','play'];
+ let values={},loaded=false,returning='',changed=false,queue=Promise.resolve(),failure=false;
+ let previous=-10;
+ const read=()=>{
+   try{return JSON.parse(localStorage.getItem(key)||'{}');}catch{return {};}
+ };
+ const weight=n=>values[n]||0;
+ const favorite=()=>names.reduce((a,n)=>weight(n)>weight(a)?n:a,'');
+ function apply(data){
+    values={};
+    for(const n of names)if(Number.isFinite(data?.[n]))values[n]=Math.min(10,Math.max(0,data[n]));
+    failure=false;
+ }
+ async function load(){
+    try{
+       apply(account?await account():read());
+       returning=favorite();
+    }catch{failure=true;}
+    loaded=true;
+ }
+ function learn(kind,time){
+    if(!names.includes(kind)||time-previous<1.25)return;
+    previous=time;
+    queue=queue.then(async()=>{
+       if(!account)apply(read());
+       for(const n of names)values[n]=Math.round(weight(n)*90)/100;
+       values[kind]=Math.min(10,weight(kind)+1);
+       try{
+         if(account)apply(await account(kind));
+         else localStorage.setItem(key,JSON.stringify(values));
+       }catch{failure=true;} // Keep local reactions available during an outage.
+    });
+ }
+ function greeting(t,idle){
+    if(changed)return '';
+    if(!idle||t>7){changed=true;return '';}
+    if(!loaded||t<1.48)return '';
+    changed=true;
+    return returning;
+ }
+ queue=load();
+ return {
+   learn,greeting,weight,favorite,get synced(){return loaded&&!failure;},flush:()=>queue,
+   get playful(){return Math.min(1,weight('play')*.48);},
+   get calm(){return Math.min(1,(weight('chin')+weight('left')+weight('right')+weight('head')+weight('back'))*.25);},
+   get favFace(){
+     const v=Math.max(weight('chin'),weight('left'),weight('right'));
+     if(!v)return null;
+     return v===weight('chin')?0:v===weight('left')?1:-1;
+   }
+ };
 }
 
 // Evaluate the uniformly sampled translation/quaternion tracks from rig.py.
@@ -803,7 +1105,7 @@ function createMotion(T,model,attr){
      dt-=left;phase=boundary;state.rising=false;
    }
  }
- function step(dt,time=0,tickle=0,dozing=null){
+ function step(dt,time=0,tickle=0,dozing=null,respiration=null){
    advance(dt);
    const weight=phase*phase*(3-2*phase);
    state.sit=edge==='sit'?weight:0;
@@ -840,7 +1142,7 @@ function createMotion(T,model,attr){
    // Do not pass the breathing offset down to the paw targets. Front feet
    // remain planted as the shoulders yield and the rib cage expands.
    if(state.bow>0){
-     const breath=state.bow**3*Math.sin(2.27*time);
+     const breath=state.bow**3*(respiration===null?Math.sin(2.27*time):2*respiration-1);
      const load=state.bow**3*Math.sin(3.51*time+.6);
      world[index.ribs].elements[13]+=.026*breath;
      world[index.chest].elements[13]+=.038*breath;
@@ -853,7 +1155,7 @@ function createMotion(T,model,attr){
    if(dozing&&dozing.weight>0){
      // Rib motion is independent of limb IK. Raise the upper side slightly
      // more when curled, keeping the chin on the paw between little peeks.
-     const breath=dozing.weight*(.5-.5*Math.cos(1.89*time+.13*Math.sin(time*.74)));
+     const breath=dozing.weight*(respiration??(.5-.5*Math.cos(1.89*time+.13*Math.sin(time*.74))));
      const peek=dozing.peek;
      world[index.ribs].elements[13]+=.051*breath;
      world[index.ribs].elements[12]-=.028*breath*state.curl;
@@ -1070,7 +1372,7 @@ function createTemper(){
  return m;
 }
 
-// Local attention and contact history. No camera, saved profile or wall clock.
+// Local attention and contact history. Recent touches take precedence over recalled preferences.
 // Anchor the pointer in eye spans on the projected head, not in screen quarters.
 // The axis follows the rolled head in a tilted pose.
 function faceTarget(cursor,left,right){
@@ -1079,7 +1381,7 @@ function faceTarget(cursor,left,right){
  const u=2*cursor.x-left.x-right.x,v=2*cursor.y-left.y-right.y;
  return {x:(u*dx+v*dy)/len2,y:(v*dx-u*dy)/len2};
 }
-function createAttention(){
+function createAttention(memory=null){
  let phase='',age=0,side=1,place=1,requested=false,notice='',lastOffer=-1;
  let dwell=0,watching='',armed=true,rest=0,returnIn=0,repeat=0;
  let strain=0,incident=0,contact=null;
@@ -1102,7 +1404,7 @@ function createAttention(){
  }
  function prefer(){
    const best=Math.max(...favourites);
-   if(best<.32)return lastOffer===1?-1:1;
+   if(best<.32)return memory?.favFace??(lastOffer===1?-1:1);
    return favourites.indexOf(best)-1;
  }
  function request(){
@@ -1440,7 +1742,7 @@ function flexToes(xyz,ids,splay){
 // The same displacement is evaluated on the blanket grid and shadow meshes.
 // The centre sinks under the pad, bunching the pile at the outside of each toe.
 const blanketSurface=`
- uniform vec4 dents[2];
+ uniform vec4 dents[2],pads[4];
  float dent(vec2 p,vec4 foot){
     vec2 q=(p-foot.xy)/vec2(.307,.354);
     float r=length(q)+.054*sin(q.x*6.+3.*q.y)*sin(4.2*q.y);
@@ -1451,19 +1753,23 @@ const blanketSurface=`
     float folds=.66+.25*cos(9.*q.x+2.1*q.y)+.16*sin(8.7*q.y-1.92*q.x);
     return foot.z*edge*(-.097*soft+.027*rim*folds);
  }
- float blanketY(vec2 p){return dent(p,dents[0])+dent(p,dents[1]);}
+ float blanketY(vec2 p){
+    float y=dent(p,dents[0])+dent(p,dents[1]);
+    for(int i=0;i<4;i++)if(pads[i].z>.0)y+=dent(p,pads[i]);
+    return y;
+ }
 `;
 
 // A world-space patch shares the unpressed backdrop's texture coordinates.
 // Its silhouette, self-occlusion and contact with the pads use the depth buffer.
-function makeBlanket(T,scene,roomParams,roomShader){
+function makeBlanket(T,scene,roomParams,roomShader,wide=false){
  const material=new T.ShaderMaterial({
     uniforms:roomParams,side:T.DoubleSide,
     vertexShader:blanketSurface+`
       varying vec2 st;
       varying vec3 fabric;
       void main(){
-         vec3 p=vec3(position.x,0.,2.56-position.y);
+         vec3 p=vec3(position.x,0.,${wide?'0.':'2.56'}-position.y);
          vec4 base=projectionMatrix*modelViewMatrix*vec4(p,1.);
          st=vec2(.5+.5*base.x,.5-.5*base.y);
          p.y=blanketY(p.xz);
@@ -1481,8 +1787,8 @@ function makeBlanket(T,scene,roomParams,roomShader){
          gl_FragColor=vec4(room.rgb*shade,room.a);
       }`
  });
- const patch=new T.Mesh(new T.PlaneGeometry(3.,2.46,144,120),material);
- patch.add(makePile(T,roomParams,roomShader));
+ const patch=new T.Mesh(wide?new T.PlaneGeometry(4.5,8.,72,128):new T.PlaneGeometry(3.,2.46,144,120),material);
+ if(!wide)patch.add(makePile(T,roomParams,roomShader));
  patch.frustumCulled=false;patch.renderOrder=-5;patch.visible=false;scene.add(patch);
  return patch;
 }
@@ -2567,7 +2873,8 @@ function createCoatLayer(T,g){
     const delicate=z>2.52?touchEase((Math.min(eye,nose)-1)/1.55)*touchEase((Math.abs(y-3.24)+Math.max(0,ax-.21)-.033)/.1):1;
     const face=touchEase((y-2.86)/.68)*touchEase((z-1.52)/.59);
     const body=.33+.67*touchEase((y-.26)/1.14);
-    softness[i]=delicate*body*(1-.48*face)*(1-.7*touchEase((y-3.92)/.32));
+    const cheek=touchEase((ax-.16)/.21)*touchEase((z-2.15)/.39)*touchEase((3.70-y)/.19);
+    softness[i]=delicate*body*(1-.48*face+.34*cheek)*(1-.7*touchEase((y-3.92)/.32));
     pixels.fill(128,8*i,8*i+8);pixels[8*i+3]=0;
  }
  // The indentation follows the fingertip. A separate swept capsule combs
@@ -2799,9 +3106,9 @@ function whiskerStrips(T,g){
 // The two eyes share a fixation. The iris responds more slowly than the
 // line of sight and contracts in the window light, even after a camera cut.
 function createFocus(){
- let diameter=7.24;
+ let diameter=7.52;
  return function update(dt,time,day,alert,interest,calm){
-   const target=7.24+4.32*(1-day)+2.37*alert+1.18*interest-.42*calm+
+   const target=7.52+4.08*(1-day)+2.37*alert+1.18*interest-.42*calm+
          .17*Math.sin(time*1.56)+.11*Math.sin(time*2.29);
    diameter+=(target-diameter)*(1-Math.exp(-dt*(target>diameter?3.6:5.9)));
    return Math.max(6.0,Math.min(13.25,diameter));
@@ -2955,7 +3262,7 @@ function createMouth(T,cat,rim,params,head){
        teeth.add(tooth);
     }
  }
- return function update(open,lick,water=false){
+ return function update(open,lick,water=false,reach=0,handLick=0){
     const angle=params.gape.value=.905*open+.146*lick;
     mouth.visible=angle>.003;if(!mouth.visible)return;
     local.setFromMatrix3(params.pose.value).setPosition(front.copy(pivot).add(params.nudge.value)).multiply(back);
@@ -2987,24 +3294,28 @@ function createMouth(T,cat,rim,params,head){
     if(!tongue.mesh.visible)return;
     for(let j=0;j<=tv;j++){
       const v=j/tv,tip=Math.sqrt(Math.max(.00001,1-Math.max(0,(v-.703)/.297)**2));
-      const z=2.631+v*(.287-.092*open+.161*lick);
+      // Reach past the chin and roll the tip up towards the finger. Leave
+      // the contact point used for drinking and eating unchanged.
+      const reachTip=handLick*v**3;
+      const z=2.631+v*(.287-.092*open+.161*lick)+.034*reachTip;
       // Follow the incisor arc at the front, keeping the tongue rooted farther back.
       const bottom=.427*Math.sin(.905*open);
-      const y=3.234-bottom*(.209+.745*v+.079*Math.sin(v*3.15))-.098*lick*v*v+.035*open*v**6-(water?.056*lick*v**4:0);
+      const y=3.234-bottom*(.209+.745*v+.079*Math.sin(v*3.15))-.098*lick*v*v+.035*open*v**6-(water?.056*lick*v**4:0)-reachTip*(.085-.041*v**7)
+               +handLick*v*(.094*Math.sin(Math.PI*v)+.078*(1-handLick));
       for(let k=0;k<tu;k++){
          const a=2*Math.PI*k/tu,x=Math.cos(a),h=Math.sin(a);
          const crease=Math.exp(-x*x*72)*Math.max(0,h)*tip*(.4+.56*v);
          const i=j*tu+k;
          const root=(1-v)*open,curve=x*x*tip;
-         tongue.p.setXYZ(i,x*(.079+.034*open)*tip+.007*lick,
-             y+(h>0?.058:.033)*h*tip*(.339+.661*open)-.012*crease+open*(.043-.112*(1-v)**3)*curve,
+         tongue.p.setXYZ(i,x*(.079+.034*open)*tip+.007*lick+.78*reach*v**3,
+             y+(h>0?.058:.033)*h*tip*(.339+.661*open+.195*reachTip)-.012*crease+open*(.043-.112*(1-v)**3)*curve,
              z+.006*h*tip+.024*root-.04*open*curve);
          // Shade continuously from the recess to the rounded tongue tip.
          const u=Math.min(1,Math.max(0,(v-.29)/.55));
-         const out=1-open*(1-u*u*(3-2*u));
+         const out=(1-open*(1-u*u*(3-2*u)))*(1-.41*handLick*Math.max(0,Math.min(1,(.82-v)/.22)));
          const speckle=.026*Math.sin(k*42.71+j*9.13)*Math.cos(j*23.74-k*12.06);
          const light=.37+.59*v-.125*crease+speckle-.087*x*x+.094*h;
-         const pink=.944*light;
+         const pink=.944*light*(1-.27*handLick*(1-u));
          tongue.color.setXYZ(i,.176+(pink-.176)*out,
              .035+((.23+.233*v)*light-.035)*out,.063+((.299+.184*v)*light-.063)*out);
       }
@@ -3014,7 +3325,7 @@ function createMouth(T,cat,rim,params,head){
 }
 
 // Sample offsets in the gapless mono bank. Regenerate with sound_bank.py.
-const mikanBank={"rate":32000,"length":2528793,"clips":{"meow":[[0,19467,"0cffffffffeefedcbbbbba875300000"],[22347,16870,"9ffffeedddccbbba98766654000"],[42097,15830,"02fffffeede99976755320000"]],"trill":[[60807,13996],[77683,15031],[95594,12122],[110596,16970],[130446,16938]],"reply":[[150264,13552,"003175dfffffddbb953200"],[166696,11788,"0bfefdcb97532100000"]],"pip":[[181364,16829,"0008fddfdba5000000000000000"],[201073,14043,"000bffffec996623420000"],[217996,12537,"bfdfe976543221000000"]],"purr":[[235973,377941]],"sleep":[[621914,343495]],"sniff":[[970849,7330],[981059,7768],[991707,8862],[1003449,9409]],"yawn":[[1015738,51146],[1069764,50872]],"fur":[[1126076,77374]],"ruffle":[[1211450,64112]],"nuzzle":[[1281002,23499],[1307381,22965],[1333226,20644]],"step":[[1356750,5668],[1391026,5668],[1440816,5668],[1475092,5668],[1524882,5668],[1548571,5668],[1572260,5668],[1596322,5668]],"knead":[[1365298,12261],[1399574,12261],[1449364,12261],[1483640,12261],[1533430,12261],[1557119,12261]],"kick":[[1380439,7707],[1414715,7707],[1464505,7707],[1498781,7707]],"land":[[1425302,12634],[1509368,12634],[1580808,12634]],"shift":[[1604870,21079],[1628829,22609],[1654318,20348],[1677546,27444]],"leap":[[1707870,11287],[1722037,13371],[1738288,11659]],"feather":[[1752827,8333],[1764040,8499],[1775419,9247]],"jingle":[[1787546,9776],[1800202,13539],[1816621,13926],[1833427,16247]],"bell":[[1852554,127731]],"curtain":[[1983165,39497],[2025542,44445]],"bowl":[[2072867,11743],[2087490,13885]],"pour":[[2104255,17397],[2124532,17833]],"packet":[[2145245,19283],[2167408,21269]],"kibble":[[2191557,10071],[2204508,12989],[2220377,11608],[2234865,15655],[2253400,10793],[2267073,15248]],"water":[[2285201,8283],[2296364,8283],[2307527,8283],[2318690,8283],[2329853,8283],[2341016,8283],[2352179,8283],[2363342,8283]],"treat":[[2374505,8033],[2385418,7968],[2396266,9992],[2409138,10417],[2422435,9764],[2435079,9568]],"lick":[[2447527,9101],[2459508,8867],[2471255,9718],[2483853,7634]],"swallow":[[2494367,17348],[2514595,11318]]}};
+const mikanBank={"rate":32000,"length":4880525,"clips":{"meow":[[0,19467,"0cffffffffeefedcbbbbba875300000"],[22347,16870,"9ffffeedddccbbba98766654000"],[42097,15830,"02fffffeede99976755320000"]],"trill":[[60807,13996],[77683,15031],[95594,12122],[110596,16970],[130446,16938]],"reply":[[150264,13552,"003175dfffffddbb953200"],[166696,11788,"0bfefdcb97532100000"]],"pip":[[181364,16829,"0008fddfdba5000000000000000"],[201073,14043,"000bffffec996623420000"],[217996,12537,"bfdfe976543221000000"]],"peep":[[233413,13617,"00ffffdeca887742200000"],[249910,12180,"00009effb77622000000"]],"dream":[[264970,17762],[285612,21430]],"purr":[[312482,389858],[710340,271360],[989700,304960]],"sleep":[[1302660,347654],[1658314,262046],[1928360,256301]],"birds":[[2192661,377920]],"wind":[[2578581,358080]],"rain":[[2944661,372480]],"sniff":[[3322581,7330],[3332791,7768],[3343439,8862],[3355181,9409]],"yawn":[[3367470,51146],[3421496,50872]],"fur":[[3477808,77374]],"ruffle":[[3563182,64112]],"nuzzle":[[3632734,23499],[3659113,22965],[3684958,20644]],"step":[[3708482,5668],[3742758,5668],[3792548,5668],[3826824,5668],[3876614,5668],[3900303,5668],[3923992,5668],[3948054,5668]],"knead":[[3717030,12261],[3751306,12261],[3801096,12261],[3835372,12261],[3885162,12261],[3908851,12261]],"kick":[[3732171,7707],[3766447,7707],[3816237,7707],[3850513,7707]],"land":[[3777034,12634],[3861100,12634],[3932540,12634]],"shift":[[3956602,21079],[3980561,22609],[4006050,20348],[4029278,27444]],"leap":[[4059602,11287],[4073769,13371],[4090020,11659]],"feather":[[4104559,8333],[4115772,8499],[4127151,9247]],"jingle":[[4139278,9776],[4151934,13539],[4168353,13926],[4185159,16247]],"bell":[[4204286,127731]],"curtain":[[4334897,39497],[4377274,44445]],"bowl":[[4424599,11743],[4439222,13885]],"pour":[[4455987,17397],[4476264,17833]],"packet":[[4496977,19283],[4519140,21269]],"kibble":[[4543289,10071],[4556240,12989],[4572109,11608],[4586597,15655],[4605132,10793],[4618805,15248]],"water":[[4636933,8283],[4648096,8283],[4659259,8283],[4670422,8283],[4681585,8283],[4692748,8283],[4703911,8283],[4715074,8283]],"treat":[[4726237,8033],[4737150,7968],[4747998,9992],[4760870,10417],[4774167,9764],[4786811,9568]],"lick":[[4799259,9101],[4811240,8867],[4822987,9718],[4835585,7634]],"swallow":[[4846099,17348],[4866327,11318]]},"breaths":{"312482":"a692795e432b170903040c1b2e445d768ea4b8c9d6dee2e1dbd1c3b3a39489817e7f848b949ea8b2bac0c5c7c6c2bbb3a99f97908d8c8e939aa1aab4bdc6ced5d8d8d4cbbdac998573655c595d66748598abbdccd8e0e3e2dcd2c4b4a393857a73717379838f9caab7c3cdd3d6d3cbbead99846f5c4c413a383a3f47505962696f72747473706b645b50433322100000000000000000031427394957636c73797d82878c90949696938d84796c5f53494341444c5866788a9caebecedce8f2fafffffbf2e4d2bda89380726965656970777e848788888785827f7a746b5f514233251b16171e2c3e556d88a2bbd3e8fbffffffffffffffedd7bea58e79695e59595e66727f8d9aa7b2babfc0bdb6aa9a8773604f423b3a3f4957687b8d9eadb9c0c3bfb6","710340":"6e71716e686159524d49494b5058616b757f878d91918f8a82786c5f5144382e251e1814100d0b09060401000000000000060e192635455564727e888e92928f8982786d61554a4037302924201c191613110e0c0b0a0b0d1117202b3948596b7b8b99a4adb2b4b3aea79d9185786c6259534f4d4d4f545b64718092a6bbd1e5f7fffffffffffff1dfcbb7a28f7d6d5f52483f373029241f1a171516191e2733425264768696a3adb4b8b9b6b0a89d918375685b4f453d36302b2724211f1d1b1a1a1b1f242b343f4b566069","989700":"8583838385888d949ca6b2bfccd9e4eef5f8f8f4ede4dacfc5bbb3ada7a29d98928b847d76706b67656464656564625f5b554e463d342b221a120b0501000000000000071322364c657f99b2c8dbeaf5fbfdfbf6f0e7ded5cdc6c0bbb7b4b2afadaaa7a4a09b97918c86817c77726e6b6967666463615f5c59544e48403830271f18120d0908080b121d2b3f577290aecce7fdfffffffffffff5e6d5c5b5a79a8e837a736e6c6b6c6f73777b7f80817f7c78736d68635d58524c453e373029241f1b1919191b1e22262b30363d454f5c6b7e92a7bccfdee8ecebe5dbcfc2b5a99f97908b87","1302660":"251f1a15120f0e0d0e10141a222d3a4a5b6f8397abbed0dfebf4fafcfbf6ede2d5c6b7a99e9693949ba6b5c5d4e2ebefede6dbcdbcac9c8f8379726b655f58514a433d3836373c455263778fa7c0d7ecfcfffffffffeeedbc6af9a86776c67686f7b8da1b8cee3f4fffffffdeedac3a98f755e49382a1e160f0a070402000000000000000003070d141e2b394a5d71869bafc2d2e0eaf1f5f5f1e9dfd1c2b1a08e7e70645b565559606a78889aacbdccd7dfe1ded6c9b8a5907c675545372b2119140f0b090705040302020202030406090d131b24303e4e5f728497a9b9c8d5dfe7ecedebe6ddd1c3b3a292847a7472767d8997a5b3bec6c8c6bfb4a5948271605043372d","1658314":"291e17110e0d0d0f13181f27313d4b5b6c7e91a4b6c8d7e3ecf2f3f0e9ddcdbba7927e6b5c50484545494f58616a72787b7c79746d63594e43382f27201a15120f0d0c0b0a0a0a09090808070504030201000000000205090f18222f3e4e5f728496a7b7c5d1dbe2e7e8e6e1d8cbbdac9a8776675b535051565f6a7580888e908e8880766c6259524d4b4a4a4b4b4b4a48443f39322a231c150f0b070401000000000104070b121a24314052667b92a9c0d5e7f7fffffffffffff2e3d1bea9937e69564435","1928360":"9ea8afb1aea6998a79675647392e26201d1c1d20262e38455465788ca0b4c7d7e4eef3f3ede3d4c1ac957e68554538302c2c2f363e48525c656c6f706e6860574c40352b231b15100c0907050402010000000000000002060b121b263445576b8095a8b9c6d0d6d7d4cdc2b4a4938271615449423f40454d586573818d969b9d9a948a7f73675c524a433e3935302b26211b16110c08050302020305090f17212e3e51667c93abc1d5e7f6fffffffffffef2e2d0bca89483756b67686d778391"}};
 
 // A single decoded bank, local to this game. Times are in audio seconds.
 // The same mixer drives the player, the offline captures and the sound tests.
@@ -3049,7 +3360,7 @@ function createCatAudio(ctx,buffer,random=Math.random,observe=null){
  const active=new Set(),beds=new Map(),last={},recent={},queues={};
  const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
  const rnd=(a,b)=>a+(b-a)*random();
- let on=false,voice=null,lastCall=-10,prev=null,called=false;
+ let on=false,voice=null,lastCall=-10,prev=null,called=false,dreamAt=Infinity;
  function choose(name){
     const n=clips[name].length;
     let bag=queues[name];
@@ -3067,16 +3378,15 @@ function createCatAudio(ctx,buffer,random=Math.random,observe=null){
     }
     return last[name]=bag.pop();
  }
- function stop(v,t){
+ function stop(v,t,fade=.008){
     if(!v||v.stopped)return;
     v.stopped=true;
-    v.gain.gain.setTargetAtTime(0,t,.008);
-    v.source.stop(t+.053);
+    v.gain.gain.setTargetAtTime(0,t,fade);
+    v.source.stop(t+fade*6.6);
     if(voice===v)voice=null;
  }
- function play(name,t,volume=1,pan=0,speed=1,group='',loop=false){
+ function play(name,t,volume=1,pan=0,speed=1,group='',loop=false,index=choose(name)){
     if(!on)return;
-    const index=choose(name);
     const [a,n,jaw]=clips[name][index];
     const start=a/rate+offset,seconds=n/rate;
     const source=ctx.createBufferSource(),gain=ctx.createGain();
@@ -3093,7 +3403,7 @@ function createCatAudio(ctx,buffer,random=Math.random,observe=null){
        gain.connect(place);place.connect(output);
     }else gain.connect(output);
     const v={source,gain,place,start:t,end:loop?Infinity:t+seconds/pitch,
-       name,group,amp,pan,jaw,pitch};
+       name,group,amp,pan,jaw,pitch,index,seconds,curve:mikanBank.breaths?.[a]};
     // Keep polyphony bounded for rapid pointer gestures. Stop positions include
     // the end of the recording so the following take can never spill into it.
     for(const s of active)if(s.end<=t||s.stopped)active.delete(s);
@@ -3102,20 +3412,30 @@ function createCatAudio(ctx,buffer,random=Math.random,observe=null){
     source.onended=()=>{active.delete(v);source.disconnect();gain.disconnect();place?.disconnect();};
     if(loop){
        source.loop=true;source.loopStart=start;source.loopEnd=start+seconds;
-       source.start(t,start+rnd(0,seconds*.92));
+       v.offset=rnd(0,seconds*.88);
+       source.start(t,start+v.offset);
     }else source.start(t,start,seconds);
     recent[name]=t;
-    if(observe)observe({name,index,t,pan,pitch,amp,seconds,loop});
+    if(observe)observe({name,index,t,pan,pitch,amp,seconds,loop,offset:v.offset});
     return v;
  }
  // Stop reading the texture when the hand is still. No silent loops running
  // in the background. Random starts give even brief strokes different grains.
- function bed(name,t,level,pan,slew){
+ function bed(name,t,level,pan,slew,style=null){
     let v=beds.get(name);
     if(level<.006)level=0;
     if(level===0&&!v)return;
+    // Let overlapping recordings trade places before one cycle repeats.
+    // Do not restart a take on every small change of pressure.
+    if(v&&level&&v.curve&&t-v.start>1.28&&((v.style!==style&&t-v.start>2.76)||t-v.start>v.seconds-.57)){
+       stop(v,t,.21);v=null;
+    }
     if(!v){
-       v=play(name,t,0,pan,1,'',true);
+       const last=beds.get(name);
+       let index=style??choose(name);
+       if(last?.index===index&&last?.curve)index=(index+1+(random()<.36?1:0))%clips[name].length;
+       v=play(name,t,0,pan,1,'',true,index);
+       v.style=style;
        beds.set(name,v);
     }
     if(!level&&!v.amp){
@@ -3129,6 +3449,21 @@ function createCatAudio(ctx,buffer,random=Math.random,observe=null){
     if(v.place&&Math.abs(v.pan-pan)>.04){
        v.place.pan.setTargetAtTime(clamp(pan,-.8,.8),t,.054);v.pan=pan;
     }
+ }
+ // A frame samples the recording that is actually playing, including
+ // its random start and loop wrap. Use a separate idle clock when muted.
+ function breath(t=ctx.currentTime){
+    if(!on)return null;
+    for(const name of ['sleep','purr']){
+       const v=beds.get(name);
+       if(!v?.curve||!v.amp)continue;
+       const n=v.curve.length/2;
+       const pos=((v.offset+Math.max(0,t-v.start)*v.pitch)%v.seconds)*n/v.seconds;
+       const i=Math.floor(pos);
+       const read=j=>parseInt(v.curve.slice(2*j,2*j+2),16)/255;
+       return (1-pos+i)*read(i)+(pos-i)*read((i+1)%n);
+    }
+    return null;
  }
  function quiet(group,t){
     for(const v of active)if(v.group===group&&v.end>t)stop(v,t);
@@ -3174,10 +3509,11 @@ function createCatAudio(ctx,buffer,random=Math.random,observe=null){
     if(!on)return 0;
     const {motion:m,meal,hunt,nap,knead,act,hand,face}=s;
     const pan=clamp(s.pan,-.46,.46);
-    const close=clamp(.87+.13*s.focus,.77,1.13);
+    const close=clamp(.79+.26*s.focus,.76,1.22);
     const playPan=clamp(hunt.pom.x*.26,-.63,.63);
     const eating=meal.active,playing=hunt.active,cat=!(eating||playing||nap.active);
     const touchPan=clamp(pan+hand.center.x*.32,-.68,.68);
+    const closeUp=s.closeUp||{};
     const first=!prev;
     const old=prev||{};
     const cross=(action,u)=>m.action===action&&m.goal===action&&m.progress>=u&&
@@ -3209,15 +3545,31 @@ function createCatAudio(ctx,buffer,random=Math.random,observe=null){
        }
        if(act.notice==='cheek'||act.notice==='chin')say('reply',t,.86,4.7,pan);
        if(!s.guide&&(act.notice==='again'||s.again))say('trill',t,.73,2.7,pan);
+       if(closeUp.peek>.36&&!(old.peekHand>.36)&&fresh('peep',t,10)&&!s.guide)
+          say('peep',t,.86,1.84,pan);
+       if(closeUp.lick>.18&&!(old.lickHand>.18)&&fresh('lick',t,.35)){
+          if(voice&&t<voice.end)stop(voice,t);
+          play('lick',t,.81,touchPan,1.02,'face');
+       }
+       if(closeUp.stretch>.29&&!(old.stretch>.29))play('step',t,.56,pan+.16*closeUp.pawSide,.94);
+       if(closeUp.bump>.26&&!(old.bump>.26)&&fresh('nuzzle',t,1.35))play('nuzzle',t,.55,touchPan);
        if(act.notice==='pause')play('shift',t,.93,touchPan,1.21);
        if(!first&&hand.live&&!old.hand&&!s.guide&&s.gentle&&fresh('trill',t,6.3)&&
           (s.zone==='下巴'||s.zone==='脸颊')&&random()<.52)say('trill',t,.66,4.5,pan);
        if(cross('wash',.248)||cross('wash',.335))play('lick',t,.87,pan,.99,'face');
        if(cross('wash',.429)||cross('wash',.681))play('nuzzle',t,1,pan-.11,1.17,'face');
        if(cross('yawn',.232))play('yawn',t,.93,pan,1,'face');
-       if(!first&&((s.noseAt!==old.noseAt)||act.sniff>.43&&old.sniff<=.43)&&fresh('sniff',t,.205))
-          play('sniff',t,.99,pan);
+       if(!first&&((s.noseAt!==old.noseAt)||Math.max(act.sniff,closeUp.sniff||0)>.43&&old.sniff<=.43)&&fresh('sniff',t,.205))
+          play('sniff',t,.94*close,pan);
     }
+    if(nap.phase==='sleep'){
+       if(old.nap!=='sleep')dreamAt=t+rnd(6.8,10.8);
+       if(nap.peek>.08||hand.live)dreamAt=t+8;
+       else if(t>=dreamAt){
+          play('dream',t,.59*close,pan,.94,'dream');
+          dreamAt=t+rnd(29,48);
+       }
+    }else if(old.nap==='sleep')quiet('dream',t);
     if(nap.phase==='wake'&&old.nap==='sleep')say('trill',t,.68,3.7,pan,.92);
     if(nap.phase==='sleep'&&nap.peek>.25&&old.peek<=.25&&fresh('sniff',t,1.8))
        play('sniff',t,.58,pan,.86);
@@ -3270,19 +3622,24 @@ function createCatAudio(ctx,buffer,random=Math.random,observe=null){
     }
     const busy=eating||playing||face.yawn>.04||act.avoid>.15;
     const duck=voice&&t<voice.end?.4:1;
-    const rumble=busy?0:Math.min(1,s.comfort)*close*duck*(.92+.08*Math.min(1,knead.effort));
-    bed('purr',t,rumble,pan,rumble>.1?.156:.091);
-    bed('sleep',t,nap.phase==='sleep'?.74-.29*nap.peek:0,pan,.31);
-    const brush=hand.sweep*(.42+.31*hand.pressure);
+    const rumble=busy?0:Math.min(1,s.comfort)*(nap.phase==='sleep'?.38:1)*close*duck*(.92+.08*Math.min(1,knead.effort));
+    const timbre=nap.active||s.doze>.45?2:knead.effort>.35||s.gentle&&s.comfort>.64?1:0;
+    bed('purr',t,rumble,pan,rumble>.1?.156:.091,timbre);
+    bed('sleep',t,nap.phase==='sleep'?(.79-.29*nap.peek)*close:0,pan,.26);
+    for(const bg of ['birds','wind','rain']){
+       const level=s.outside===bg?(bg==='birds'?.86:.67)*(1-.49*s.curtain)*(1.1-.19*s.focus):0;
+       bed(bg,t,level,-.29+.08*Math.sin(t*.31),.30);
+    }
+    const brush=hand.sweep*(.42+.31*hand.pressure)*close;
     bed('fur',t,brush*(1-.54*hand.against),touchPan,.034);
     bed('ruffle',t,brush*hand.against*1.23,touchPan,.023);
     prev={action:m.action,progress:m.progress,nap:nap.phase,peek:nap.peek,
        belly:m.belly,down:m.down,sit:m.sit,loaf:m.loaf,curl:m.curl,bow:m.bow,
-       playing,hunt:hunt.phase,vx:hunt.velocity.x,flutter:hunt.flutter,hand:hand.live,sniff:act.sniff,noseAt:s.noseAt,
+       playing,hunt:hunt.phase,vx:hunt.velocity.x,flutter:hunt.flutter,hand:hand.live,sniff:Math.max(act.sniff,closeUp.sniff||0),lickHand:closeUp.lick,peekHand:closeUp.peek,stretch:closeUp.stretch,noseAt:s.noseAt,
        eating,kind:meal.kind,dishPhase:meal.phase,scent:meal.scent,swallow:meal.swallow,lick:meal.lick};
     return !busy?jaw(t):playing&&voice?.name==='pip'?jaw(t)*.51:0;
  }
- return {toggle,tick,hello,windowSound,get enabled(){return on;}};
+ return {toggle,tick,hello,windowSound,breath,reply:()=>say('reply',ctx.currentTime,.79,1.25),get enabled(){return on;}};
 }
 
 // Audio is opt-in. A single fetch and decode is shared even if the user
@@ -3324,6 +3681,8 @@ function connectCatSound(button,toast,canGreet){
  window.addEventListener('pageshow',refresh);
  return {
    get enabled(){return !!mixer?.enabled;},
+   breath(){return mixer?.breath()??null;},
+   reply(){mixer?.reply();},
    tick(s){return mixer?.tick(s)||0;},
    windowSound(drape){mixer?.windowSound(drape);}
  };
@@ -3334,6 +3693,7 @@ const makeModule=content=>URL.createObjectURL(new Blob([content],{type:'text/jav
 const unpack=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x)), lerp=(a,b,k)=>a+(b-a)*k;
 async function start(){
+const familiar=createFamiliarity();
 const quality=createBudget(matchMedia('(pointer: coarse)').matches,Math.min(innerWidth,innerHeight)<580,navigator.deviceMemory);
 const [T,bytes]=await Promise.all([loadThree(),loadModel()]);
 if(T.REVISION!=='180')throw Error('Three.js 版本不匹配');
@@ -3370,13 +3730,14 @@ roomTexture.flipY=tex.flipY=false;tex.anisotropy=quality.mobile?2:4;
 URL.revokeObjectURL(url);
 baked.flipY=false;baked.anisotropy=8;
 const motion=createMotion(T,gltf,attr),knead=createKnead(T,motion);
-const sceneParams={sky:uniform(vec()),toes:uniform(knead.splay),gape:uniform(0),rig:uniform(motion.palette),tailFreedom:uniform(1),clockT:uniform(0),blink:uniform(0),relax:uniform(0),look:uniform(new T.Vector2()),atlas:uniform(tex),coat:uniform(baked),
-   windowMap:uniform(roomTexture),nudge:uniform(vec()),coatActive:uniform(false),contentment:uniform(0),
-   framePixels:uniform(1),follicles:uniform(null),pupil:uniform(6.76),day:uniform(0),reflection:uniform(new T.Vector2()),tingle:uniform(0),sniff:uniform(0),earTurn:uniform(new T.Vector2()),
+const touchRig=createTouchRig(T,motion,knead);
+const sceneParams={sky:uniform(vec()),toes:uniform(touchRig.toe),scrub:uniform(vec()),gape:uniform(0),rig:uniform(motion.palette),tailFreedom:uniform(1),clockT:uniform(0),blink:uniform(0),relax:uniform(0),look:uniform(new T.Vector2()),atlas:uniform(tex),coat:uniform(baked),
+   windowMap:uniform(roomTexture),nudge:uniform(vec()),coatActive:uniform(false),contentment:uniform(0),respiration:uniform(.5),
+   lidOffset:uniform(0),velvet:uniform(.78),framePixels:uniform(1),follicles:uniform(null),pupil:uniform(6.76),day:uniform(0),reflection:uniform(new T.Vector2()),tingle:uniform(0),sniff:uniform(0),earTurn:uniform(new T.Vector2()),
    pose:uniform(new T.Matrix3()),contact:uniform(vec(0,0,0)),touched:uniform(0),swish:uniform(0)};
 // Match the visible blanket to the ground contacts, including portrait views.
 // The background is drawn before the cat, with no depth writes.
-const roomParams={sky:sceneParams.sky,clockT:sceneParams.clockT,loft:uniform(0),padCenters:uniform([vec(),vec()]),paws:uniform(0),dents:uniform(knead.marks),imageMap:uniform(roomTexture),windowLight:sceneParams.day,horizon:uniform(.606),aspect:uniform(1)};
+const roomParams={sky:sceneParams.sky,clockT:sceneParams.clockT,loft:uniform(0),padCenters:uniform([vec(),vec()]),paws:uniform(0),dents:uniform(knead.marks),pads:uniform(touchRig.loads),imageMap:uniform(roomTexture),windowLight:sceneParams.day,horizon:uniform(.606),aspect:uniform(1)};
 const roomShader=`varying vec2 st;
  uniform sampler2D imageMap;
  uniform float windowLight,horizon,aspect,paws,clockT;
@@ -3430,7 +3791,7 @@ const roomShader=`varying vec2 st;
    if(sky.x+sky.y+sky.z>.0001)c=throughWindow(c,uv,st);
    return vec4(c*windowLight,windowLight);
  }`;
-const blanket=makeBlanket(T,scene,roomParams,roomShader);
+const blanket=makeBlanket(T,scene,roomParams,roomShader),rug=makeBlanket(T,scene,roomParams,roomShader,true);
 const backdrop=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
  depthTest:false,depthWrite:false,uniforms:roomParams,
  vertexShader:'varying vec2 st;void main(){st=vec2(uv.x,1.-uv.y);gl_Position=vec4(position.xy,1.,1.);}',
@@ -3514,9 +3875,14 @@ function strands(geo,count){
    const ruff=H>2.31&&H<3.22&&Z>1.73;
    const belly=H>1.31&&H<2.06&&Math.abs(Z)<1.41&&ax<.53;
    const cheek=inner&&ax>.149&&ax<.49&&H<3.70&&H>3.26;
-   const length=belly?.097:tuft?.119:ear?.026:cheek?.034:inner?.016:ruff?.098:facial?.042:H<.48?.025:.078;
+   // Irregular fans converge towards a shared tip; sparse fine hairs
+   // catch the window above the mass of each lock. Preserve the eye rim.
+   const soft=ruff||cheek&&eyeDist>1.46;
+   const fan=soft?Math.sin(40*X+9*Z+3*Math.sin(17*H+11*Z)):0;
+   const band=soft?Math.cos(48*H+13*Z-6*X+fan*1.26):0;
+   const length=belly?.097:tuft?.128:ear?.026:cheek?.039:inner?.016:ruff?.107:facial?.043:H<.48?.025:.078;
    const rank=rand(),guard=rank>.79&&!inner,fly=rank>.985&&!tuft&&!inner;
-   const scale=fly?1.66:guard?1.21:.87;
+   const scale=(fly?1.63:guard?1.21:.87)*(soft?1+.21*band+.12*fan+(rank>.951?.31:0):1);
    const len=scale*length*(.51+rand()*.68)*(.98+.155*Math.sin(46*X+30*H-35*Z));
    const tone=(facial?.803:.725)+rand()*(facial?.303:.428)+(guard?.082:0)+(tuft?.094:0);
    coatGrain(point,norm,dir,tuft);
@@ -3529,11 +3895,16 @@ function strands(geo,count){
    dir.x+=.114*Math.sin(25*X+7*H-13*Z)+.32*(rand()-.5);
    dir.y+=.098*Math.cos(-11*Z-8*X+25*H)+.32*(rand()-.5);
    if(!facial)dir.y+=.13*Math.sin(62*H-26*Z+23*X);
+   if(soft){
+     dir.x+=ruff?.44*fan+.27*X:.14*band*side;
+     dir.y+=cheek?.27*band-.12:.17*fan;
+     dir.z+=.21*band+.18*fan;
+   }
    if(tuft){dir.y+=.32;dir.x-=side*.35;}
    dir.z+=.34*(rand()-.5);
    dir.addScaledVector(norm,-dir.dot(norm)).normalize().multiplyScalar(len*.93)
-      .addScaledVector(norm,len*(tuft?.52:inner?.22:fly?.60:guard?.43:.21+rand()*.23));
-   const width=(.00132+rand()*.00134)*(guard?.81:1)*(facial?.68:1);
+      .addScaledVector(norm,len*((tuft?.52:inner?.22:fly?.60:guard?.43:.21+rand()*.23)+(soft?.062+.053*fan:0)));
+   const width=(.00132+rand()*.00134)*(guard?.81:1)*(facial?.68:1)*(soft?.86:1);
    const jaw=H<lipHeight(X)?jawAmount(X,H,Z):0;
    rootWeights(k,weights);
    const b=used*3;
@@ -3606,7 +3977,7 @@ for(const mesh of cat.children)mesh.frustumCulled=false;
 // Contact shadows in the same coordinate system as paws and tail.
 function shadow(x,z,w,h,opacity,onPaw=false) {
  const s=new T.Mesh(new T.PlaneGeometry(w,h,onPaw?22:1,onPaw?24:1),new T.ShaderMaterial({transparent:true,depthWrite:false,
-   uniforms:{amount:uniform(opacity),dents:roomParams.dents},
+   uniforms:{amount:uniform(opacity),dents:roomParams.dents,pads:roomParams.pads},
    vertexShader:(onPaw?blanketSurface:'')+`
       varying vec2 st;
       void main(){
@@ -3621,7 +3992,7 @@ function shadow(x,z,w,h,opacity,onPaw=false) {
 }
 const contacts=[];
 function pad(name,w,h,height,strength){
-  contacts.push({id:motion.index[name],mesh:shadow(0,0,w,h,0,name.startsWith('paw.')||name.startsWith('forearm.')),height,strength});
+  contacts.push({id:motion.index[name],mesh:shadow(0,0,w,h,0,name.includes('paw.')||name.startsWith('forearm.')),height,strength});
 }
 for(const side of ['R','L']){
  for(const name of ['paw.','hind_paw.']){
@@ -3638,6 +4009,7 @@ for(const i of [2,4,6,8])pad('tail0'+i,1.48,1.51,.24,.47);
 const softShadow=shadow(0,.07,4.1,7.9,.18);
 function ground(){
  blanket.visible=knead.active&&sceneParams.day.value>.01;
+ rug.visible=!knead.active&&touchRig.loaded&&sceneParams.day.value>.01;
  const {sit,down,belly,curl,world}=motion;
  if(blanket.visible){
     roomParams.loft.value=knead.effort;
@@ -3695,12 +4067,14 @@ function updateHit(){
   tmp.copy(pt).sub(centerNeck).applyMatrix3(sceneParams.pose.value).add(centerNeck).add(sceneParams.nudge.value);
   pt.lerp(tmp,k);posed.setXYZ(i,pt.x,pt.y,pt.z);
  }
- if(knead.active)flexToes(posed.array,toeVertices,knead.splay);
+ if(touchRig.toe.lengthSq()>0)flexToes(posed.array,toeVertices,touchRig.toe);
  skinPoints(posed.array,hitGeo.attributes.bones4.array,hitGeo.attributes.mix4.array,motion.palette);
  pelt.displace(posed.array);
 }
 
-const temper=createTemper(),life=createLife(),pupilWidth=createFocus(),attention=createAttention();
+const strokeForce=vec();
+const nearCat=createCloseness(),pulsePad=createPulse($('haptic'));
+const temper=createTemper(),life=createLife(),pupilWidth=createFocus(),attention=createAttention(familiar);
 // Keep the toy on a shallow arc within reach of both wrists. Invert the
 // orthographic projection on that arc so a fingertip stays over the pom.
 const hunt=createHunt(T,motion);
@@ -3730,6 +4104,7 @@ function resetToyInput(){
 }
 function leaveHunt(){
  if(!hunt.active)return;
+ if(hunt.tries>0)familiar.learn('play',nowT);
  resetToyInput();hunt.end();
  $('playPanel').classList.add('off');document.body.classList.remove('playing');
  wandButton.setAttribute('aria-pressed','false');
@@ -3889,7 +4264,7 @@ function interruptAttention(){
     if(!bellyHint)$('help').textContent=howTo;
     reveal=0;$('status').style.opacity=0;
   }
-  attention.abort();
+  attention.abort();nearCat.reset();
   cursor=null;lookX=lookY=0;attendAt=-10;
   invite.style.opacity=0;
   meet.setAttribute('aria-pressed','false');
@@ -3953,6 +4328,7 @@ function finishPat(allow){
  hand.release(!allow);
  const accepted=!teaching&&attention.leave(allow);
  const welcome=allow&&hand.quality>.39&&(teaching||accepted);
+ nearCat.release(nowT,accepted&&welcome,life.automatic);
  if(welcome)affection.release(nowT);
  else affection.cancel();
  // Only a player's strokes count towards the spontaneous belly roll.
@@ -3964,6 +4340,7 @@ let sweet=0,touch=0,rubX=0,scalp=0,under=0,lookX=0,lookY=0,nowT=0,hold=0,blinkAt
 const sound=connectCatSound($('sound'),toast,()=>!nap.active&&!meal.active&&!hunt.active&&motion.settled);
 let easeIn=0,alert=0,flinch=0,flickSide=1;
 let earAt=-10,noseAt=-10,strokeAt=-10,attendAt=-10,rest=0,lean=0,bob=0;
+let airClock=0,littleLook=0,fixX=0,fixY=0,lidLead=1,lastLid=0;
 let glanceAt=1.8,glanceX=0,glanceY=0,slowBlink=false;
 const bell=x=>Math.exp(-x*x);
 function toast(s,duration=2){
@@ -4026,6 +4403,7 @@ function perform(key,automatic=false){
     director=['walk','stroll','bow','rub','wash','yawn','knead'].includes(key)?key:'';
  }
  if(follow)director='rub';
+ if(follow&&automaticAction&&life.automatic&&!matchMedia('(prefers-reduced-motion: reduce)').matches)nearCat.comeNear(nowT+1.17);
  automaticAction=automatic;
  hold=0;queuedMove=null;hand.release(true);affection.cancel();
  // Let the close-up open out before the first reaching paw leaves the rug.
@@ -4055,6 +4433,14 @@ if(matchMedia('(prefers-reduced-motion: reduce)').matches){
 let shownGoal='stand',bellyHint=false;
 for(const button of actionButtons)button.onclick=()=>{
   if(button===kneadButton&&knead.requested){endKnead();return;}
+  if(button.dataset.action==='walk'){
+     const answer=nearCat.call(nowT,life.automatic&&!nap.active&&!hunt.active&&!meal.active&&!teaching);
+     if(answer!=='walk'){
+       if(answer==='answer')sound.reply?.();
+       toast(answer==='answer'?'嗯？听见啦':'小耳朵转过来了',1.28);
+       return;
+     }
+  }
   perform(button.dataset.action);
 };
 function change(key,staging=false){
@@ -4098,6 +4484,24 @@ function windowMenu(open){
 $('lightMenu').onclick=()=>windowMenu($('windowPanel').classList.contains('off'));
 $('closeWindow').onclick=()=>{windowMenu(false);$('lightMenu').focus();};
 addEventListener('pointerdown',e=>{if(!e.target.closest('#windowPanel,#lightMenu'))windowMenu(false);});
+let outside='';
+const outdoors=[...document.querySelectorAll('[data-outside]')];
+function outdoorMode(name){
+ outside=name;
+ for(const b of outdoors)b.setAttribute('aria-pressed',String(b.dataset.outside===name));
+}
+for(const b of outdoors)b.onclick=()=>{
+ outdoorMode(b.dataset.outside);
+ if(outside){
+    inRoom(true);
+    if($('sound').getAttribute('aria-pressed')!=='true')$('sound').click();
+ }
+ try{localStorage.setItem('mikan.window.audio',outside);}catch{}
+};
+try{
+ const lastSound=localStorage.getItem('mikan.window.audio');
+ if(outdoors.some(b=>b.dataset.outside===lastSound))outdoorMode(lastSound);
+}catch{}
 const times=[...document.querySelectorAll('[data-time]')];
 function inRoom(on){
  document.body.classList.toggle('window',on);
@@ -4163,7 +4567,7 @@ function pat(hit,first,event){
    return;
  }
  if(first){
-   if(!teaching){temper.clear();attention.enter(z,p.x);}
+   if(!teaching){temper.clear();attention.enter(z,p.x);nearCat.begin(nowT,z,p);}
    motion.stop();automaticAction=false;
    if(director&&director!=='park'){director='';select('free');focusGoal=focus;tiltGoal=tilt;yawGoal=yaw;}
  }
@@ -4530,8 +4934,20 @@ function frame(now){
  nap.step(dt,hand.live);
  if(wasResting&&!nap.active){life.interrupt(19);automaticAction=false;blinkAt=t+2.48;}
  showNap();
+ const hello=familiar.greeting(t,life.automatic&&!blocked&&!hand.live&&!drag&&!nap.active&&
+   !attention.busy&&motion.settled&&motion.goal==='stand'&&viewKey==='face'&&attendAt<0);
+ if(hello){
+    life.interrupt(17);
+    nearCat.welcome(t,hello==='play');
+    if(['chin','left','right'].includes(hello))attention.request();
+    if(hello==='back')perform('down',true);
+    if(hello==='play'){
+       temper.spark=.86;toast('橘子在找上次的羽毛',2);
+    }
+    if(hello==='head')toast('它又把小脑袋凑过来了',1.9);
+ }
  const act=attentionFrame(dt,blocked||nap.active||knead.requested);
- const occupied=nap.active||blocked||!!drag||hold>0||attention.busy||attention.tracking;
+ const occupied=nap.active||blocked||nearCat.active||!!drag||hold>0||attention.busy||attention.tracking;
  coatLayer.step(hand,dt);
  sceneParams.coatActive.value=coatLayer.count>0;
  const feeling=temper.step(dt,{motion,hand,nap,hunt,act,zone,blocked:occupied,automatic:life.automatic,lesson:teaching,feeding:meal.active});
@@ -4540,7 +4956,20 @@ function frame(now){
  else if(nextCue)perform(nextCue,true);
  if(director!=='bow'&&director!=='stroll'&&director!=='walk')prepare=0;
  const pause=Math.min(prepare,dt);prepare-=pause;
- motion.step(dt-pause,t,zone==='肚皮'?touch:0,nap);
+ const settled=motion.settled&&!motion.belly&&!motion.loaf&&!motion.bow;
+ const affectionBusy=nap.active||blocked||knead.requested||attention.wary||life.rolling;
+ const closeUp=nearCat.step(dt,t,{hand,zone,aim:faceAim,still:nowT-quietSince>.1,auto:life.automatic,
+   ready:settled&&!attention.busy,busy:affectionBusy,guard:temper.guard,warmth:temper.comfort,
+   playful:familiar.playful,calm:familiar.calm});
+ if(closeUp.remember)familiar.learn(closeUp.remember,t);
+ if(closeUp.notice==='smell')toast('先闻一闻你的手',1.17);
+ if(closeUp.notice==='kiss')toast('橘子轻轻舔了你一下',1.42);
+ airClock+=dt*lerp(2.28+.67*temper.spark,1.89,nap.weight);
+ const quietBreath=.5-.5*Math.cos(airClock+.14*Math.sin(t*1.15));
+ const lung=sound.breath?.()??quietBreath;
+ const ribs=sceneParams.respiration;
+ ribs.value=lerp(ribs.value,lung,ease(10));
+ motion.step(dt-pause,t,zone==='肚皮'?touch:0,nap,ribs.value);
  const action=motion.action,p=motion.progress;
  const gentle=hand.live&&hand.quality>.62&&zone!=='尾巴'&&zone!=='爪子'&&zone!=='鼻尖';
  knead.step(dt,gentle);
@@ -4551,6 +4980,8 @@ function frame(now){
  roughTime=hand.live&&knead.requested&&hand.rough>.65?roughTime+dt:0;
  if(roughTime>.52){endKnead();toast('橘子收好爪子，想歇一会儿',1.65);}
  syncKnead();
+ touchRig.step(dt,t,closeUp,temper.comfort,sceneParams.day.value>.1,nap.active||meal.active||hunt.active||teaching);
+ sceneParams.scrub.value.lerp(strokeForce.set(hand.flow.x,hand.flow.y,zone==='脸颊'&&hand.live?hand.pressure:0),ease(12));
  const faceAct=expression(action,p,motion.strength);
  const {wash,yawn,rub}=faceAct;
  const gesture=Math.max(wash,yawn,rub);
@@ -4625,16 +5056,18 @@ function frame(now){
  sceneParams.swish.value=(zone==='尾巴'?touch:0)+.71*nuzzle+.49*approach+flickSide*1.12*flinch+.21*easeIn*Math.sin(4*t)+acting.tail;
  sceneParams.nudge.value.set(.127*nuzzleSide-.048*flickSide*flinch,
     .011*nuzzle+.034*easeIn+.041*flinch,.169*nuzzle+.061*easeIn-.073*flinch);
- sceneParams.nudge.value.x+=acting.x;
- sceneParams.nudge.value.y+=acting.y;
- sceneParams.nudge.value.z+=acting.z;
+ sceneParams.nudge.value.x+=acting.x+closeUp.dx+.062*closeUp.sway+.045*closeUp.side*closeUp.bump;
+ sceneParams.nudge.value.y+=acting.y-closeUp.dy+.048*closeUp.chin+.029*closeUp.bump-.047*closeUp.lick;
+ sceneParams.nudge.value.z+=acting.z+.143*closeUp.boop+.079*closeUp.bump+.113*closeUp.close;
  sceneParams.nudge.value.multiplyScalar(1-.94*nap.weight);
  const warm=temper.comfort*(1-temper.guard)*(hunt.active?0:1);
  const soothed=Math.max(.42*warm,knead.purr,sweet*(1-.4*nap.weight),afterglow,.925*approach,acting.purr,
    nap.weight*(.19+.26*nap.peek))*(1-acting.avoid);
  sceneParams.contentment.value=soothed;
+ pulsePad(t,gentle&&!teaching&&drag?.kind==='pet',soothed,ribs.value,knead.beats);
  const vowel=sound.enabled?sound.tick({
-   motion,meal,hunt,nap,knead,act,hand,face:faceAct,noseAt,gentle,zone,focus,
+   outside:document.body.classList.contains('window')?outside:'',curtain:room.closed,doze:temper.doze,
+   motion,meal,hunt,nap,knead,act,hand,closeUp,face:faceAct,noseAt,gentle,zone,focus,
    automatic:automaticAction,guide:teaching,again:reply.announce,
    pan:(.21*acting.x+.22*nuzzleSide-.16*Math.sin(yaw)*(1-clamp(focus,0,1))),
    comfort:soothed*(.79+.27*easeIn)*welcome
@@ -4643,9 +5076,9 @@ function frame(now){
  const unsettled=(1-nap.weight)*(1-gesture);
  sceneParams.nudge.value.y+=.014*temper.spark*unsettled*Math.sin(temper.breath);
  sceneParams.swish.value+=unsettled*((.68*temper.spark+.38*temper.miss)*Math.sin(temper.flick)
-    +.76*temper.guard*Math.sin(temper.flick*1.43));
+    +.76*temper.guard*Math.sin(temper.flick*1.43)+closeUp.look*.86*Math.sin(6.1*t));
  const nearNose=t-noseAt,flick=t-earAt;
- sceneParams.sniff.value=Math.max(acting.sniff,
+ sceneParams.sniff.value=Math.max(acting.sniff,closeUp.sniff,
    (1-acting.avoid)*(bell((nearNose-.14)/.083)+.83*bell((nearNose-.39)/.104)));
  sceneParams.tingle.value=bell((flick-.138)/.092)+.31*bell((flick-.41)/.083)+1.23*flinch;
  sceneParams.day.value=lerp(sceneParams.day.value,document.body.classList.contains('window')?1:0,ease(3.4));
@@ -4658,26 +5091,36 @@ function frame(now){
  // The eyes shut quickly, then open a little more slowly.
  const closeTime=slowBlink?.199:.077,openTime=slowBlink?.348:.132;
  const natural=bell(Math.max(0,Math.abs(blinkDelta)-(slowBlink?.104:.022))/(blinkDelta<0?closeTime:openTime));
- if(blinkDelta>.84){blinkAt=t+2.32+rand()*3.46;slowBlink=rand()<.29;}
+ if(blinkDelta>.84){blinkAt=t+2.32+rand()*3.46;slowBlink=rand()<.29;lidLead=rand()<.5?-1:1;}
  const cheek=zone==='脸颊',stroke=t-strokeAt;
  const response=zone==='肚皮'?1.06:zone==='下巴'||zone==='头顶'?1.19:cheek?1.04:zone==='耳朵'?.83:zone==='后背'||zone==='胸口'?.68:zone==='鼻尖'?.29:.16;
- const pleasure=(response+.094*Math.sin(stroke*3.1)+.53*easeIn)*welcome;
+ const favourite=familiar.favorite();
+ const familiarSpot=favourite===({下巴:'chin',脸颊:rubX>0?'left':'right',头顶:'head',后背:'back'})[zone];
+ const pleasure=(response+(familiarSpot?.138:0)+.094*Math.sin(stroke*3.1)+.53*easeIn)*welcome;
  rest=lerp(rest,touch*pleasure,ease(hold>0?8:3.1));
  sceneParams.blink.value=clamp(Math.max(natural,temper.doze*(.32+.35*bell(Math.sin(t*.736)*3.)),knead.eyes,acting.blink,lids,rest,faceAct.blink,bow**4*.824,zone==='鼻尖'?.72*bell((nearNose-.34)/.113):0),0,1);
  sceneParams.blink.value=lerp(sceneParams.blink.value,nap.eyes,nap.weight);
+ sceneParams.blink.value=clamp(Math.max(sceneParams.blink.value*(1-.48*closeUp.peek),.58*closeUp.peek,.73*closeUp.bump,.49*closeUp.boop,.984*closeUp.close),0,1);
  const aim=(1-.7*sceneParams.blink.value)*(1-.89*wash);
  // Relative to the animated eyes, look at a fingertip before turning the
  // muzzle. Avoid jitter as the pointer comes to rest or a slow blink starts.
  const trackX=faceAim?clamp(.55*faceAim.x,-1,1):lookX;
  const trackY=faceAim?clamp(.66*faceAim.y,-1,1):lookY;
+ // A quick refixation followed by a longer hold, damped while
+ // watching the player. Never introduce an oscillation into the pupil.
+ if(t>littleLook){
+    littleLook=t+.54+rand()*1.62;
+    fixX=(rand()-.5)*.23;fixY=(rand()-.5)*.14;
+ }
  const drift=1-.91*attentive;
- const gx=trackX*attentive+glanceX*.62*drift+.25*nuzzleSide+.66*flickSide*alert;
- const gy=trackY*attentive+glanceY*.67*drift-.29*nuzzle;
+ const gx=trackX*attentive+glanceX*.62*drift+fixX*drift+.25*nuzzleSide+.66*flickSide*alert;
+ const gy=trackY*attentive+glanceY*.67*drift+fixY*drift-.29*nuzzle;
  sceneParams.look.value.lerp(gaze.set(
     lerp(gx,acting.lookX,acting.lock)*aim,lerp(gy,acting.lookY,acting.lock)*aim+.49*wash+.44*knead.effort),ease(13.4));
  if(hearing>0)sceneParams.look.value.lerp(gaze.set(-.92+.22*room.swing,-.41),hearing);
  const nearHand=faceAim?attentive*(1-acting.lock):0;
- const lift=trackX*nearHand*.087-.26*hearing;
+ const lift=trackX*nearHand*.087-.26*hearing-.27*closeUp.listen;
+ if(closeUp.curious>.001)sceneParams.look.value.lerp(gaze.set(-.72*closeUp.look,.48*closeUp.look),closeUp.curious);
  const ear=acting.ear+unsettled*(.32*temper.guard+.12*temper.doze-.082*temper.spark);
  const earTurn=sceneParams.earTurn.value;
  earTurn.x=lerp(earTurn.x,ear*(act.side<0?1:.74)+lift+Math.max(0,-nap.twitch),ease(13));
@@ -4770,7 +5213,10 @@ function frame(now){
  angles.set(-.103*down-.048*bow-.12*nuzzle-.265*under+.092*scalp-.063*bob+.015*Math.sin(t*1.6)+(active?.055*sceneParams.look.value.y:0)-.039*sceneParams.sniff.value,
    turn+.144*alert*flickSide+.152*nuzzleSide+.014*Math.sin(t*.89)+.21*cheekTurn+.092*lean+(active?.096*sceneParams.look.value.x:0),
    (active?-.055+.025*Math.sin(t*.95)-.061*sceneParams.look.value.x:0)-.156*nuzzleSide-.138*lean+.041*scalp-.041*under+.072*flinch*flickSide,'YXZ');
- angles.x+=.084*temper.doze-.051*warm;
+ angles.x+=.084*temper.doze-.051*warm-.108*closeUp.chin*(1-.88*closeUp.lick)
+       -.069*closeUp.bump+.108*closeUp.lick+.036*closeUp.curious+(favourite==='head'?.157*closeUp.curious:0);
+ angles.y+=.114*closeUp.sway+.66*closeUp.dx+.16*closeUp.lick*closeUp.lickX-.124*closeUp.look;
+ angles.z+=.132*closeUp.curious-.109*closeUp.sway+.066*closeUp.side*closeUp.peek;
  angles.x-=.16*hearing;angles.y-=.54*hearing;angles.z+=.123*hearing;
  angles.z+=.043*warm*Math.sin(t*1.62);
  angles.y+=.12*temper.guard*unsettled*act.side;
@@ -4799,10 +5245,20 @@ function frame(now){
    const settle=meal.stage*(1-curl)*(1-belly);
    angles.x*=1-settle;angles.y*=1-settle;angles.z*=1-settle;
  }
+ const b=sceneParams.blink.value;
+ const trailing=clamp((b-lastLid)/dt,-6,6);lastLid=b;
+ const stagger=(1-nap.weight)*(clamp(lidLead*.016*trailing+.12*lean,-.104,.104)+.355*closeUp.side*closeUp.peek);
+ sceneParams.lidOffset.value=clamp(stagger,-Math.min(b,1-b),Math.min(b,1-b));
+ const softness=(.78+.22*soothed)*(1-.74*Math.max(temper.spark,alert,hearing,acting.avoid));
+ sceneParams.velvet.value=lerp(sceneParams.velvet.value,softness,ease(5.2));
  sceneParams.pose.value.setFromMatrix4(rotation.makeRotationFromEuler(angles));
- updateMouth(Math.max(faceAct.open,meal.open,vowel),Math.max(faceAct.lick,meal.lick),meal.kind==='water'&&meal.active);
+ updateMouth(Math.max(faceAct.open,meal.open,vowel),Math.max(faceAct.lick,meal.lick,closeUp.lick),meal.kind==='water'&&meal.active,closeUp.lickX*closeUp.lick,closeUp.lick);
  if(table)table(meal);
  cameraFrame(dt);
+ if(closeUp.close>.0001&&(viewKey==='face'||director==='rub')&&focus>.7){
+    const z=1/(1+.41*closeUp.close*touchEase((focus-.7)/.25));
+    eye.left*=z;eye.right*=z;eye.top*=z;eye.bottom*=z;eye.updateProjectionMatrix();
+ }
  showOffer(act);
  if(drawToy)drawToy(hunt,eye,across,direction,dt);
  drawBell(room,eye,!meal.active&&!hunt.active&&document.body.classList.contains('window'));

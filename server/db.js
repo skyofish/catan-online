@@ -117,9 +117,23 @@ function migrate() {
       COMMIT;
     `);
   }
+  if (db.prepare('PRAGMA user_version').get().user_version < 4) {
+    db.exec(`
+      BEGIN;
+      CREATE TABLE IF NOT EXISTS cat_preferences (
+        user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        weights TEXT NOT NULL
+      );
+      PRAGMA user_version = 4;
+      COMMIT;
+    `);
+  }
 }
 
 function prepare() {
+  st.catGet = db.prepare('SELECT weights FROM cat_preferences WHERE user_id = ?');
+  st.catSave = db.prepare(`INSERT INTO cat_preferences (user_id, weights) VALUES (?, ?)
+    ON CONFLICT (user_id) DO UPDATE SET weights = excluded.weights`);
   st.purgeSessions = db.prepare('DELETE FROM sessions WHERE expires_at < ?');
   st.userByName = db.prepare('SELECT * FROM users WHERE username = ?');
   st.userById = db.prepare('SELECT * FROM users WHERE id = ?');
@@ -211,6 +225,20 @@ function setUserEnabled(id, enabled) {
   st.setEnabled.run(enabled ? 1 : 0, id);
   if (!enabled) st.deleteUserSessions.run(id);
   return getUser(id);
+}
+
+function getCatPreferences(userId) {
+  return JSON.parse(st.catGet.get(userId)?.weights || '{}');
+}
+
+function recordCatPreference(userId, kind) {
+  // Synchronous read/merge/write. Two tabs never overwrite a whole profile
+  // with a stale client snapshot. No timestamps or individual touch records.
+  const values = getCatPreferences(userId);
+  for (const name of Object.keys(values)) values[name] = Math.round(values[name] * 90) / 100;
+  values[kind] = Math.min(10, (values[kind] || 0) + 1);
+  st.catSave.run(userId, JSON.stringify(values));
+  return values;
 }
 
 function deleteUser(id) {
@@ -352,6 +380,8 @@ module.exports = {
   getUserByName,
   setUserEnabled,
   deleteUser,
+  getCatPreferences,
+  recordCatPreference,
   listUsers,
   loginUser,
   createAdminSession,

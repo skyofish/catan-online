@@ -1,4 +1,4 @@
-// 平台负责会话和在线状态。单人互动只在浏览器里计算。
+// 平台负责会话、在线状态和每个账号的抚摸及玩耍偏好。
 import { api, getSession, goToLogin, takeHashSession, upgradeToHttps, wsUrl } from '/js/session.js';
 import { initFullscreen } from '/js/fullscreen.js';
 
@@ -32,12 +32,30 @@ function connect() {
     delay = Math.min(15000, delay * 2);
   };
 }
+let playingSession;
 async function openGame() {
   if (!getSession()) return login();
   try {
+    const session = getSession();
+    if (playingSession && playingSession !== session) return location.reload();
     await api('/api/session');
+    if (session !== getSession()) return location.reload();
+    playingSession = session;
+    // A restored tab must never send the previous player's preferences to
+    // the new player. A small keepalive POST survives a quick return home.
+    window.mikanAccount = async kind => {
+      if (session !== getSession()) throw Error('账号已切换');
+      const response = await fetch('/api/cat-time/memory', {
+        method: kind ? 'POST' : 'GET',
+        headers: { Authorization: 'Bearer ' + session, 'Content-Type': 'application/json' },
+        body: kind ? JSON.stringify({ kind }) : undefined,
+        keepalive: !!kind, signal: AbortSignal.timeout?.(6000),
+      });
+      if (!response.ok || session !== getSession()) throw Error('暂时未能同步偏好');
+      return response.json();
+    };
     connect();
-    await import('./game.js?v=20');
+    await import('./game.js?v=25');
   } catch (error) {
     if (error.status === 401 || error.status === 403) return login('请重新登录游戏厅');
     const retry = document.createElement('button');
@@ -46,6 +64,9 @@ async function openGame() {
     document.getElementById('loading').replaceChildren(retry);
   }
 }
+window.addEventListener('storage', () => {
+  if (playingSession && getSession() !== playingSession) location.reload();
+});
 window.addEventListener('pagehide', leave);
 window.addEventListener('pageshow', ({ persisted }) => {
   if (persisted) { leaving = false; openGame(); }

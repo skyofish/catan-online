@@ -125,7 +125,7 @@ const brass = require('./games/brass')(platform);
 const farm = require('./games/farm')(platform);
 const hunt = require('./games/hunt')(platform);
 const tank = require('./games/tank')(platform);
-const catTime = require('./games/cat-time')(platform);
+const catTime = require('./games/cat-time')({ ...platform, readBody, rateLimit });
 const GAMES = { catan, dorm, brass, farm, hunt, tank, [catTime.id]: catTime };
 
 // 玩家当前状态（供各游戏的「邀请在线玩家」列表）：idle 空闲 / room 在某个游戏的房间里 / playing 对局中
