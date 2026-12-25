@@ -1,7 +1,14 @@
 // 动画效果：飞牌、骰子、横幅、粒子、彩带等。
-const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+export const systemReduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+export const reduced = () => systemReduced.matches || document.documentElement.classList.contains('quiet');
 const layer = () => document.getElementById('fx-layer');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export function clear() {
+  layer().replaceChildren();
+  document.querySelector('.confetti')?.remove();
+}
+systemReduced.addEventListener('change', () => { if (reduced()) clear(); });
 
 export function cardHTML(kind, extraClass = '') {
   if (kind === 'back') return `<div class="card back ${extraClass}"><span>?</span></div>`;
@@ -22,54 +29,53 @@ function make(html) {
 
 // 卡牌沿弧线从 a 飞到 b
 export function flyCard(kind, a, b, { delay = 0, dur = 750, scale = 0.9 } = {}) {
-  if (!a || !b) return Promise.resolve();
+  if (!a || !b || reduced()) return Promise.resolve();
   const n = make(cardHTML(kind, 'flying'));
-  const w = 38;
-  const h = 52;
-  const midX = (a.x + b.x) / 2 + (Math.random() - 0.5) * 60;
-  const midY = Math.min(a.y, b.y) - 80 - Math.random() * 40;
-  const rot = (Math.random() - 0.5) * 50;
-  n.style.left = `${-w / 2}px`;
-  n.style.top = `${-h / 2}px`;
-  n.style.opacity = 0;
-  const anim = n.animate(
-    [
-      { transform: `translate(${a.x}px,${a.y}px) scale(.3) rotate(0deg)`, opacity: 0 },
-      { transform: `translate(${a.x}px,${a.y - 20}px) scale(${scale * 1.15}) rotate(${rot / 3}deg)`, opacity: 1, offset: 0.18 },
-      { transform: `translate(${midX}px,${midY}px) scale(${scale}) rotate(${rot}deg)`, opacity: 1, offset: 0.55 },
-      { transform: `translate(${b.x}px,${b.y}px) scale(.45) rotate(${rot * 1.5}deg)`, opacity: 0.2 },
-    ],
-    { duration: reduce ? 1 : dur, delay, easing: 'cubic-bezier(.45,.05,.4,1)', fill: 'forwards' }
-  );
+  const drift = (Math.random() - .5) * 90;
+  const lift = Math.min(135, Math.max(36, Math.hypot(b.x - a.x, b.y - a.y) * .24), (a.y + b.y) / 2 - 25);
+  const tilt = Math.sign(b.x - a.x) * 19 + drift * .25;
+  // 二次曲线的采样点交给合成器，起飞与入手的方向连续。
+  const frames = Array.from({ length: 19 }, (_, i) => {
+    const t = i / 18;
+    const arc = 4 * t * (1 - t);
+    const x = a.x + t * (b.x - a.x) + drift * arc;
+    const y = a.y + t * (b.y - a.y) - lift * arc;
+    const zoom = scale * (.46 + .72 * arc);
+    return { transform: `translate(${x - 19}px,${y - 26}px) scale(${zoom}) rotate(${tilt * arc}deg)`,
+      opacity: Math.min(1, t * 12, (1 - t) * 9) };
+  });
+  const anim = n.animate(frames, { duration: dur, delay, easing: 'cubic-bezier(.24,.36,.45,1)', fill: 'both' });
   return anim.finished.then(() => n.remove()).catch(() => n.remove());
 }
 
 export function floatText(p, text, color = '#fff', { delay = 0, size = 18 } = {}) {
-  if (!p) return;
-  const n = make(`<div class="float-text" style="color:${color};font-size:${size}px">${text}</div>`);
+  if (!p || reduced()) return;
+  const n = make(`<div class="float-text" style="color:${color};font-size:${size}px"></div>`);
+  n.textContent = text;
   n.animate(
     [
       { transform: `translate(${p.x}px,${p.y}px) translate(-50%,-50%) scale(.6)`, opacity: 0 },
       { transform: `translate(${p.x}px,${p.y - 20}px) translate(-50%,-50%) scale(1.1)`, opacity: 1, offset: 0.2 },
       { transform: `translate(${p.x}px,${p.y - 60}px) translate(-50%,-50%) scale(1)`, opacity: 0 },
     ],
-    { duration: 1400, delay, easing: 'ease-out', fill: 'forwards' }
+    { duration: 1180, delay, easing: 'ease-out', fill: 'both' }
   ).finished.then(() => n.remove());
 }
 
 // 粒子迸发（建造时的木屑/尘土，城市的金光）
 export function burst(p, color = '#f5d26b', n = 14, { spread = 60, size = 6, dur = 700 } = {}) {
-  if (!p || reduce) return;
+  if (!p || reduced()) return;
   for (let i = 0; i < n; i++) {
     const a = (Math.PI * 2 * i) / n + Math.random() * 0.5;
     const d = spread * (0.5 + Math.random() * 0.7);
     const s = size * (0.5 + Math.random());
-    const node = make(`<div class="particle" style="width:${s}px;height:${s}px;background:${color}"></div>`);
+    const node = make(`<div class="particle ${i % 3 ? '' : 'spark'}" style="width:${s}px;height:${s}px;background:${i % 3 ? color : '#fff2a7'}"></div>`);
     node
       .animate(
         [
           { transform: `translate(${p.x}px,${p.y}px) scale(1)`, opacity: 1 },
-          { transform: `translate(${p.x + Math.cos(a) * d}px,${p.y + Math.sin(a) * d + 20}px) scale(.2)`, opacity: 0 },
+          { transform: `translate(${p.x + Math.cos(a) * d * .78}px,${p.y + Math.sin(a) * d * .72 - 12}px) scale(1.15) rotate(55deg)`, opacity: .94, offset: .52 },
+          { transform: `translate(${p.x + Math.cos(a) * d}px,${p.y + Math.sin(a) * d + 20}px) scale(.2) rotate(110deg)`, opacity: 0 },
         ],
         { duration: dur * (0.7 + Math.random() * 0.6), easing: 'cubic-bezier(.2,.7,.4,1)', fill: 'forwards' }
       )
@@ -78,7 +84,7 @@ export function burst(p, color = '#f5d26b', n = 14, { spread = 60, size = 6, dur
 }
 
 export function ripple(p, color = '#fff') {
-  if (!p) return;
+  if (!p || reduced()) return;
   const n = make(`<div class="ripple" style="border-color:${color}"></div>`);
   n.style.left = `${p.x}px`;
   n.style.top = `${p.y}px`;
@@ -87,57 +93,70 @@ export function ripple(p, color = '#fff') {
 
 // 3D 骰子
 const FACE_ROT = { 1: [0, 0], 2: [-90, 0], 3: [0, -90], 4: [0, 90], 5: [90, 0], 6: [0, 180] };
-function dieHTML() {
-  const pip = (n) => `<i class="p${n}"></i>`;
-  const faces = {
-    1: [5], 2: [1, 9], 3: [1, 5, 9], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9],
-  };
-  return `<div class="die">${Object.entries(faces)
-    .map(([f, ps]) => `<div class="face f${f}">${ps.map(pip).join('')}</div>`)
-    .join('')}</div>`;
+const PIPS = [[], [5], [1, 9], [1, 5, 9], [1, 3, 7, 9], [1, 3, 5, 7, 9], [1, 3, 4, 6, 7, 9]];
+export function dieFace(value) {
+  return `<span class="face f${value}">${PIPS[value].map(n => `<i class="p${n}"></i>`).join('')}</span>`;
 }
 
-export async function rollDice(d1, d2, anchor, onLand) {
-  const box = make(`<div class="dice-stage">${dieHTML()}${dieHTML()}</div>`);
-  box.style.left = `${anchor.x}px`;
-  box.style.top = `${anchor.y}px`;
+function toss(die, value, direction, duration) {
+  const [rx, ry] = FACE_ROT[value];
+  const spin = 1 + Math.random() * .55;
+  // 两次碰撞后的弹高按比例衰减，结束时正面由服务器点数决定。
+  const frames = Array.from({ length: 41 }, (_, i) => {
+    const t = i / 40;
+    const [start, end, height] = t <= .55 ? [0, .55, 92] : t <= .85 ? [.55, .85, 24] : [.85, 1, 5];
+    const phase = (t - start) / (end - start);
+    const z = 4 * height * phase * (1 - phase);
+    const remaining = (1 - t) ** 1.65;
+    const x = direction * 70 * remaining;
+    const y = 78 * remaining - z;
+    return {
+      transform: `translate(${x}px,${y}px) rotateZ(${direction * (6 + remaining * 80)}deg) rotateX(${rx - 470 * spin * remaining}deg) rotateY(${ry + direction * 360 * remaining}deg)`,
+    };
+  });
+  die.animate(frames, { duration, fill: 'both' });
+}
+
+export async function rollDice(d1, d2, anchor) {
+  layer().querySelector('.dice-stage')?.remove();
+  if (reduced() || !anchor) return;
+  const die = `<div class="die">${[1,2,3,4,5,6].map(dieFace).join('')}</div>`;
+  const box = make(`<div class="dice-stage">${die}${die}<b>${d1 + d2}</b></div>`);
+  box.style.left = anchor.x + 'px';
+  box.style.top = anchor.y + 'px';
+  // 透明度只能加在外层，给立方体本身做淡入会把六个面压平。
+  box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 100 });
   const dice = box.querySelectorAll('.die');
-  const vals = [d1, d2];
-  dice.forEach((d, i) => {
-    d.style.transition = 'none';
-    d.style.transform = `rotateX(${Math.random() * 360}deg) rotateY(${Math.random() * 360}deg)`;
-  });
-  box.animate(
-    [
-      { transform: 'translate(-50%,-50%) translate(140px,120px) scale(.5)', opacity: 0 },
-      { transform: 'translate(-50%,-50%) translate(-10px,-30px) scale(1.1)', opacity: 1, offset: 0.45 },
-      { transform: 'translate(-50%,-50%) translate(0,0) scale(1)', opacity: 1, offset: 0.7 },
-      { transform: 'translate(-50%,-50%) translate(0,-8px) scale(1)', opacity: 1, offset: 0.82 },
-      { transform: 'translate(-50%,-50%) translate(0,0) scale(1)', opacity: 1 },
-    ],
-    { duration: reduce ? 1 : 1000, easing: 'ease-out', fill: 'forwards' }
-  );
-  await wait(30);
-  dice.forEach((d, i) => {
-    const [rx, ry] = FACE_ROT[vals[i]];
-    d.style.transition = reduce ? 'none' : 'transform 1.05s cubic-bezier(.2,.75,.25,1)';
-    d.style.transform = `rotateX(${rx + 720 + (i ? 360 : 0)}deg) rotateY(${ry + 720}deg)`;
-  });
-  await wait(reduce ? 50 : 1080);
+  toss(dice[0], d1, -1, 770);
+  toss(dice[1], d2, 1, 850);
+  await wait(850);
   box.classList.add('landed', d1 + d2 === 7 ? 'seven' : 'normal');
-  if (onLand) onLand();
-  await wait(1100);
-  box.animate([{ opacity: 1 }, { opacity: 0, transform: 'translate(-50%,-50%) scale(.6)' }], { duration: 350, fill: 'forwards' }).finished.then(() => box.remove());
+  // 落地即交还操作权。收回骰子和资源结算可同步播放。
+  setTimeout(() => {
+    const dest = center(document.getElementById('dice-mini'));
+    if (!dest || !box.isConnected || reduced()) return box.remove();
+    box.animate([{ opacity: 1, transform: 'translate(-50%,-50%) scale(1)' },
+      { opacity: .1, transform: `translate(-50%,-50%) translate(${dest.x - anchor.x}px,${dest.y - anchor.y}px) scale(.2)` }],
+      { duration: 340, easing: 'ease-in', fill: 'forwards' }).finished.then(() => box.remove());
+  }, 420);
 }
 
 export function banner(title, sub = '', color = '#e0a93b', { big = false } = {}) {
+  if (reduced()) return;
+  layer().querySelector('.banner')?.remove();
   const n = make(`<div class="banner ${big ? 'big' : ''}" style="--c:${color}"><b></b><span></span></div>`);
   n.querySelector('b').textContent = title;
   n.querySelector('span').textContent = sub;
-  setTimeout(() => n.remove(), big ? 2300 : 1800);
+  const board = document.getElementById('board-wrap').getBoundingClientRect();
+  n.style.left = board.left + board.width / 2 + 'px';
+  n.style.top = board.top + Math.min(100, board.height * .22) + 'px';
+  n.style.maxWidth = board.width - 16 + 'px';
+  setTimeout(() => n.remove(), big ? 1600 : 1250);
 }
 
 export function showcase(cardType, title, sub) {
+  if (reduced()) return;
+  layer().querySelector('.showcase')?.remove();
   const n = make(`<div class="showcase"><div class="sc-inner">${cardHTML('dev:' + cardType, 'huge')}<b></b><span></span></div></div>`);
   n.querySelector('b').textContent = title;
   n.querySelector('span').textContent = sub;
@@ -145,7 +164,7 @@ export function showcase(cardType, title, sub) {
 }
 
 export function shake(elm = document.getElementById('board-wrap')) {
-  if (reduce || !elm) return;
+  if (reduced() || !elm) return;
   elm.animate(
     [
       { transform: 'translate(0,0)' },
@@ -160,7 +179,7 @@ export function shake(elm = document.getElementById('board-wrap')) {
 }
 
 export function confetti(colors = ['#e53935', '#1e88e5', '#fb8c00', '#43a047', '#f5d26b', '#8e24aa']) {
-  if (reduce) return;
+  if (reduced()) return;
   const c = document.createElement('canvas');
   c.className = 'confetti';
   c.width = innerWidth;
@@ -180,6 +199,7 @@ export function confetti(colors = ['#e53935', '#1e88e5', '#fb8c00', '#43a047', '
   }));
   let frames = 0;
   const tick = () => {
+    if (!c.isConnected) return;
     ctx.clearRect(0, 0, c.width, c.height);
     for (const p of parts) {
       p.vy += 0.35;

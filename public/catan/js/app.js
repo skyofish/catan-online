@@ -1,7 +1,8 @@
 import { addBot, aiTag } from '/js/ai-effort.js';
 import { sound } from './audio.js';
-import { BoardView, RES_LIST, RES_NAME, TERRAIN_NAME } from './board.js';
-import * as fx from './fx.js';
+import { BoardView, RES_LIST, RES_NAME, TERRAIN_NAME } from './board.js?v=coast1';
+import { dressScene } from './art.js';
+import * as fx from './fx.js?v=coast1';
 import { Voice } from './voice.js';
 import { getSession, takeHashSession, api as platformApi, upgradeToHttps, goToLogin, wsUrl } from '/js/session.js';
 import { initFullscreen } from '/js/fullscreen.js';
@@ -62,6 +63,7 @@ const S = {
   board: null,
   gameId: null,
   mode: null,
+  rolling: false,
   chat: [],
   unread: 0,
   rightTab: 'log',
@@ -222,6 +224,11 @@ function onMessage(t, d) {
 
 // ======================= 屏幕切换 =======================
 function showScreen(name) {
+  if (document.body.dataset.screen !== name) {
+    closeModal();
+    fx.clear();
+    document.body.classList.remove('players-open', 'side-open');
+  }
   for (const s of $$('.screen')) s.hidden = s.id !== `screen-${name}`;
   document.body.dataset.screen = name;
   if (name === 'home') {
@@ -232,20 +239,41 @@ function showScreen(name) {
 
 // ======================= 首页 =======================
 let demoView = null;
+let demoRequest = 0;
 async function loadDemo() {
   const svg = $('#demo-board');
-  if (!svg || svg.dataset.loaded) return;
-  svg.dataset.loaded = '1';
+  if (demoView?.board?.size === S.createSize) return;
+  const request = ++demoRequest;
   try {
-    const res = await fetch('/api/catan/demo?size=' + (S.createSize || 6));
+    const res = await fetch('/api/catan/demo?size=' + S.createSize);
+    if (!res.ok) throw new Error();
     const b = await res.json();
-    demoView = demoView || new BoardView(svg, { vertex() {}, edge() {}, tile() {} });
-    demoView.setBoard(b, true);
-  } catch {}
+    if (request !== demoRequest || b.size !== S.createSize) return;
+    demoView ||= new BoardView(svg);
+    demoView.setBoard(b, $('#map-toggle').getAttribute('aria-expanded') === 'true');
+  } catch {
+    if (request === demoRequest) toast('地图预览加载失败，请重新打开预览', 'warn');
+  }
+}
+
+function toggleMap(open) {
+  $('.island-view').classList.toggle('show-chart', open);
+  $('#map-toggle').setAttribute('aria-expanded', String(open));
+  $('#map-toggle span').textContent = open ? '返回海岸' : '预览地图';
+  $('#map-toggle use').setAttribute('href', open ? '#i-ship' : '#i-map');
+  if (open) {
+    loadDemo();
+    demoView?.fit();
+  }
 }
 
 function initHome() {
+  dressScene();
   S.createSize = 4;
+  $('#map-toggle').onclick = e => toggleMap(e.currentTarget.getAttribute('aria-expanded') !== 'true');
+  window.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && document.body.dataset.screen === 'home') toggleMap(false);
+  });
   $$('#size-pick button').forEach((b) =>
     b.addEventListener('click', () => {
       sound.unlock();
@@ -254,8 +282,8 @@ function initHome() {
       $$('#size-pick button').forEach((x) => x.setAttribute('aria-pressed', x === b));
       $('#opt-special').checked = S.createSize > 4;
       $('#opt-vp').value = S.createSize === 8 ? 12 : 10;
-      $('#demo-board').dataset.loaded = '';
-      loadDemo();
+      if (matchMedia('(min-width: 861px)').matches) toggleMap(true);
+      else loadDemo();
     })
   );
   $('#btn-create').addEventListener('click', () => {
@@ -359,7 +387,7 @@ function renderRoomList(list) {
   const box = $('#room-list');
   if (!box) return;
   if (!list.length) {
-    box.innerHTML = `<p class="empty">还没有公开房间。创建一个，把链接发给朋友吧。</p>`;
+    box.innerHTML = `<div class="empty harbor-empty">${icon('ship')}<p>还没有公开房间</p><small>创建房间后，可以邀请朋友一起登岛。</small></div>`;
     return;
   }
   box.innerHTML = list
@@ -403,7 +431,6 @@ async function applyRoom(d) {
 
   const fresh = S.gameId !== d.room.gameId || !S.board;
   if (d.game.board) S.board = d.game.board;
-  const prevGame = S.game;
   const events = d.events || [];
 
   if (document.body.dataset.screen !== 'game') {
@@ -426,15 +453,23 @@ async function applyRoom(d) {
   // 骰子先动画，再刷新状态
   const roll = events.find((e) => e.type === 'roll');
   if (roll && !document.hidden) {
+    S.rolling = true;
+    const rollButton = $('[data-act=roll]');
+    if (rollButton) rollButton.disabled = true;
     sound.play('dice');
     const anchor = fx.center($('#board-wrap'));
-    await new Promise((res) => fx.rollDice(roll.dice[0], roll.dice[1], anchor, res));
+    try {
+      await fx.rollDice(roll.dice[0], roll.dice[1], anchor);
+    } finally {
+      S.rolling = false;
+    }
+    if (S.room !== d.room) return;
   }
 
   S.game = d.game;
   if (S.mode && !modeValid()) S.mode = null;
   renderGame(!fresh || events.length > 0);
-  if (!document.hidden) playEvents(events, prevGame);
+  if (!document.hidden) playEvents(events);
   else for (const e of events) if (e.type === 'win') setTimeout(showGameOver, 300);
 }
 
@@ -442,7 +477,7 @@ let previewView = null;
 function renderLobbyBoard(changed) {
   if (!S.lobbyBoard) return;
   const svg = $('#lobby-board');
-  if (!previewView) previewView = new BoardView(svg, { vertex() {}, edge() {}, tile() {} });
+  if (!previewView) previewView = new BoardView(svg);
   if (changed || previewView.board !== S.lobbyBoard) {
     previewView.setBoard(S.lobbyBoard, true);
     if (changed) for (let i = 0; i < Math.min(S.lobbyBoard.tiles.length, 19); i++) setTimeout(() => sound.play('tile'), i * 40);
@@ -631,19 +666,25 @@ function renderGame(animate) {
   board.update(g, { animate });
   const [kind, ids, hint] = currentHotspots();
   board.setHotspots(kind, ids || [], me() ? me().color : '#fff');
-  $('#hint').textContent = hint || '';
+  $('#hint').textContent = board.selected ? '已选中，再点一次确认' : hint || '';
   $('#hint').hidden = !hint;
 
   $('#status').textContent = statusText();
   $('#status').style.setProperty('--pc', pcolor(g.special || g.turn));
   $('#room-code').textContent = S.room.code;
+  $('#score-goal').textContent = '目标 ' + g.targetVP + ' 分';
   document.body.classList.toggle('my-turn', amActive());
 
   // 顶部骰子
   const dd = $('#dice-mini');
   if (g.dice) {
-    dd.innerHTML = g.dice.map((v) => `<span class="dm">${'⚀⚁⚂⚃⚄⚅'[v - 1]}</span>`).join('') + `<b class="${g.dice[0] + g.dice[1] === 7 ? 'seven' : ''}">${g.dice[0] + g.dice[1]}</b>`;
-  } else dd.innerHTML = '<span class="muted">—</span>';
+    const total = g.dice[0] + g.dice[1];
+    dd.innerHTML = g.dice.map(fx.dieFace).join('') + `<b class="${total === 7 ? 'seven' : ''}">${total}</b>`;
+    dd.setAttribute('aria-label', g.dice.join(' 加 ') + ' 等于 ' + total);
+  } else {
+    dd.replaceChildren();
+    dd.removeAttribute('aria-label');
+  }
   $('#bank-info').innerHTML = RES_LIST.map((k) => `<span title="银行剩余${RES_NAME[k]}">${icon(k)}${g.bank[k]}</span>`).join('') + `<span id="deck-badge" title="剩余发展卡">${icon('devback')}${g.devLeft}</span>`;
 
   renderPlayers();
@@ -666,11 +707,12 @@ function renderPlayers() {
       const disc = g.discardPending[p.id];
       return `<li data-pid="${p.id}" class="pl ${active ? 'active' : ''} ${p.id === S.you ? 'me' : ''} ${room.connected === false ? 'off' : ''} ${g.winner === p.id ? 'winner' : ''}" id="pl-${p.id}" style="--pc:${p.color}">
         <div class="pl-top">
-          <span class="chip"></span>
+          <span class="chip">${icon('flag')}</span>
           <span class="pl-name">${esc(p.name)}</span><span class="vmic" title="麦克风已打开"></span>
           ${room.ai ? `<em class="tag ai">${aiTag(room)}</em>` : room.isBot ? '<em class="tag">电脑</em>' : ''}${S.room.thinking === p.id ? '<em class="tag thinking">思考中</em>' : ''}${room.autoBot ? '<em class="tag off">代管</em>' : ''}${room.connected === false && !room.autoBot ? '<em class="tag off">离线</em>' : ''}
           <span class="vp" title="胜利点">${p.vp}<small>分</small></span>
         </div>
+        <div class="progress-track" aria-hidden="true"><i style="width:${Math.min(100,p.vp * 100 / g.targetVP)}%"></i></div>
         <div class="pl-stats">
           <span class="st ${p.resCount > 7 ? 'warn' : ''}" title="资源手牌">${icon('resback')}${p.resCount}</span>
           <span class="st" title="发展卡">${icon('devback')}${p.devCount}</span>
@@ -694,15 +736,25 @@ function renderHand() {
     $('#devhand').innerHTML = '';
     return;
   }
+  board.highlightResource(null);
   const prev = S.prevHand;
   box.innerHTML = RES_LIST.map((k) => {
     const n = m.res[k];
     const up = prev && n > prev[k];
     const down = prev && n < prev[k];
-    return `<div class="hcard res-${k} ${n ? '' : 'zero'} ${up ? 'up' : ''} ${down ? 'down' : ''}" id="hand-${k}" title="${RES_NAME[k]}">
-      ${icon(k)}<b>${n}</b><small>${RES_NAME[k]}</small></div>`;
+    return `<button type="button" class="hcard res-${k} ${n ? '' : 'zero'} ${up ? 'up' : ''} ${down ? 'down' : ''}" id="hand-${k}" data-resource="${k}" aria-label="${RES_NAME[k]} ${n} 张，查看产地" title="查看${RES_NAME[k]}产地">
+      ${icon(k)}<b>${n}</b><small>${RES_NAME[k]}</small></button>`;
   }).join('');
   S.prevHand = { ...m.res };
+  for (const card of box.querySelectorAll('[data-resource]')) {
+    const reveal = () => board.highlightResource(card.dataset.resource);
+    const hide = () => board.highlightResource(null);
+    card.onpointerenter = e => { if (e.pointerType === 'mouse') reveal(); };
+    card.onpointerleave = e => { if (e.pointerType === 'mouse') hide(); };
+    card.onfocus = () => { if (card.matches(':focus-visible')) reveal(); };
+    card.onblur = hide;
+    card.onclick = () => board.highlightResource(card.dataset.resource, 2100);
+  }
 
   // 发展卡
   const g = S.game;
@@ -731,7 +783,7 @@ function renderActions() {
   const box = $('#actions');
   if (!m || g.phase === 'ended') {
     box.innerHTML = g.phase === 'ended' ? `<button class="btn primary" id="btn-over">查看结果</button>` : '';
-    if ($('#btn-over')) $('#btn-over').onclick = showGameOver;
+    if ($('#btn-over')) $('#btn-over').onclick = () => showGameOver(true);
     return;
   }
   const mine = isMyTurn() && g.phase === 'play';
@@ -753,11 +805,11 @@ function renderActions() {
   };
   const btn = (id, label, cost, ok, key, extra = '') =>
     `<button class="btn build ${S.mode === id ? 'on' : ''}" data-act="${id}" ${ok ? '' : `disabled title="${why(id)}"`} ${extra}>
-      <span class="bl">${label}${key ? `<kbd>${key}</kbd>` : ''}</span><span class="bc">${costHTML(cost)}</span></button>`;
+      <span class="bl">${icon({road:'road-s',settlement:'house',city:'tower',dev:'devback'}[id])}${label}${key ? `<kbd>${key}</kbd>` : ''}</span><span class="bc">${costHTML(cost)}</span></button>`;
   const left = `${btn('road', '修路', COST.road, can.road, '1', `data-left="${m.pieces.road}"`)}${btn('settlement', '建村庄', COST.settlement, can.settlement, '2')}${btn('city', '升级城市', COST.city, can.city, '3')}${btn('dev', '发展卡', COST.dev, can.dev, '4')}`;
   let right = '';
   if (g.phase === 'setup') right = `<div class="turn-note">${isMyTurn() ? '在棋盘上点击放置' : '等待其他玩家放置'}</div>`;
-  else if (mine && g.sub === 'roll') right = `<button class="btn primary big roll" data-act="roll"><span class="dice-ico">🎲</span>掷骰子<kbd>R</kbd></button>`;
+  else if (mine && g.sub === 'roll') right = `<button class="btn primary big roll" data-act="roll"><span class="dice-ico">${fx.dieFace(5)}</span>掷骰子<kbd>R</kbd></button>`;
   else if (mine && g.sub === 'main') right = `<button class="btn" data-act="trade">交易<kbd>T</kbd></button><button class="btn primary" data-act="end">结束回合<kbd>E</kbd></button>`;
   else if (special) right = `<button class="btn primary" data-act="endSpecial">完成建造<kbd>E</kbd></button>`;
   else if (mine && g.sub === 'roadBuilding') right = `<button class="btn" data-act="skipRoads">跳过剩余道路</button>`;
@@ -770,7 +822,7 @@ function renderActions() {
 function doAction(a) {
   sound.unlock();
   const g = S.game;
-  if (a === 'roll') return act('roll');
+  if (a === 'roll') return !S.rolling && act('roll');
   if (a === 'end') {
     S.mode = null;
     return act('endTurn');
@@ -838,16 +890,22 @@ function chatBubble(c) {
 // ======================= 事件动画 =======================
 function playerAnchor(pid) {
   if (pid === S.you) return fx.center($('#hand')) || fx.center($(`#pl-${pid}`));
-  return fx.center($(`#pl-${pid} .chip`)) || fx.center($(`#pl-${pid}`));
+  const seat = fx.center($(`#pl-${pid} .chip`)) || fx.center($(`#pl-${pid}`));
+  // 抽屉关闭时，卡牌飞到可见的玩家入口。
+  return seat && seat.x < 0 ? fx.center($('#toggle-players')) : seat;
 }
 function handAnchor(pid, res) {
   if (pid === S.you && res) return fx.center($(`#hand-${res}`));
   return playerAnchor(pid);
 }
 
-function playEvents(events, prevGame) {
+function playEvents(events) {
   const g = S.game;
-  let produceDelay = 0;
+  const gameId = S.gameId;
+  const after = (ms, fn) => setTimeout(() => {
+    if (gameId === S.gameId && !document.hidden) fn();
+  }, ms);
+  let produceDelay = 120;
   for (const e of events) {
     switch (e.type) {
       case 'turn':
@@ -874,14 +932,14 @@ function playEvents(events, prevGame) {
         for (const gn of e.gains) {
           const from = board.tileScreen(gn.tile);
           for (let k = 0; k < gn.n; k++) {
-            const delay = produceDelay + i * 110;
+            const delay = produceDelay + Math.min(i, 8) * 80;
             fx.flyCard(gn.res, from, handAnchor(gn.pid, gn.res), { delay });
-            setTimeout(() => sound.play('gain', gn.res), delay + 550);
+            after(delay + 590, () => sound.play('gain', gn.res));
             i++;
           }
           if (gn.pid === S.you) fx.floatText(from, `+${gn.n}`, '#fff6d0', { delay: produceDelay });
         }
-        produceDelay += i * 110;
+        produceDelay += i * 80;
         break;
       }
       case 'seven':
@@ -890,30 +948,29 @@ function playEvents(events, prevGame) {
         fx.banner('强盗出没！', '手牌超过 7 张的玩家需弃掉一半', '#c2412d', { big: true });
         break;
       case 'build': {
-        const p = e.vertex !== undefined ? board.vertexScreen(e.vertex) : board.edgeScreen(e.edge);
-        const col = pcolor(e.pid);
-        if (e.kind === 'road') {
-          sound.play('road');
-          fx.burst(p, '#b98a55', 8, { spread: 30, size: 4 });
-        } else if (e.kind === 'settlement') {
-          sound.play('settlement');
-          fx.burst(p, col, 14, { spread: 50 });
+        const city = e.kind === 'city';
+        const road = e.kind === 'road';
+        const col = city ? '#ffe080' : pcolor(e.pid);
+        sound.play(e.kind);
+        // 在棋子真正触地的一帧再扬尘，位置取此时的缩放和平移。
+        if (!fx.reduced()) after(road ? 175 : 240, () => {
+          const p = road ? board.edgeScreen(e.edge) : board.vertexScreen(e.vertex);
+          if (road) {
+            fx.burst(p, '#b98a55', 8, { spread: 30, size: 4 });
+            return;
+          }
+          fx.burst(p, col, city ? 26 : 14, { spread: city ? 74 : 46, size: city ? 8 : 5 });
           fx.ripple(p, col);
-          if (g.phase !== 'setup') fx.floatText(p, '+1 分', '#ffe69a');
-        } else {
-          sound.play('city');
-          fx.burst(p, '#f5d26b', 26, { spread: 80, size: 7, dur: 900 });
-          fx.ripple(p, '#f5d26b');
-          fx.floatText(p, '城市！+1 分', '#ffe69a', { size: 20 });
-        }
+          if (g.phase !== 'setup') fx.floatText(p, city ? '城市！+1 分' : '+1 分', '#ffe69a');
+        });
         break;
       }
       case 'robber':
         sound.play('robber');
-        setTimeout(() => {
+        if (!fx.reduced()) after(575, () => {
           board.shakeTile(e.tile);
-          fx.burst(board.tileScreen(e.tile), '#3a3440', 16, { spread: 70, size: 8 });
-        }, 350);
+          fx.burst(fx.center(board.robberEl), '#3a3440', 16, { spread: 60, size: 7 });
+        });
         break;
       case 'steal': {
         sound.play('steal');
@@ -926,13 +983,13 @@ function playEvents(events, prevGame) {
       case 'discard': {
         sound.play('discard');
         const a = playerAnchor(e.pid);
-        const bank = fx.center($('#bank-info'));
+        const bank = fx.center($('#bank-info')) || fx.center($('#status'));
         for (let i = 0; i < Math.min(e.n, 6); i++) fx.flyCard('back', a, bank, { delay: i * 80, dur: 600 });
         break;
       }
       case 'buyDev': {
         sound.play('card');
-        fx.flyCard('back', fx.center($('#deck-badge')), playerAnchor(e.pid), { dur: 800 });
+        fx.flyCard('back', fx.center($('#deck-badge')) || fx.center($('#status')), playerAnchor(e.pid), { dur: 800 });
         if (e.pid === S.you && e.card) setTimeout(() => toast(`你获得了发展卡：${DEV[e.card].name}`, 'good'), 700);
         break;
       }
@@ -948,13 +1005,13 @@ function playEvents(events, prevGame) {
       }
       case 'bankGive': {
         let i = 0;
-        const bank = fx.center($('#bank-info'));
+        const bank = fx.center($('#bank-info')) || fx.center($('#status'));
         for (const k of RES_LIST) for (let n = 0; n < e.res[k]; n++) fx.flyCard(k, bank, handAnchor(e.pid, k), { delay: 900 + i++ * 150 });
         break;
       }
       case 'bankTrade': {
         sound.play('coin');
-        const bank = fx.center($('#bank-info'));
+        const bank = fx.center($('#bank-info')) || fx.center($('#status'));
         let i = 0;
         for (const [k, n] of Object.entries(e.give)) for (let x = 0; x < Math.min(n, 4); x++) fx.flyCard(k, handAnchor(e.pid, k), bank, { delay: i++ * 70, dur: 600 });
         for (const [k, n] of Object.entries(e.get)) for (let x = 0; x < n; x++) fx.flyCard(k, bank, handAnchor(e.pid, k), { delay: 350 + i++ * 70, dur: 650 });
@@ -981,24 +1038,23 @@ function playEvents(events, prevGame) {
       }
       case 'award':
         if (e.pid) {
-          setTimeout(() => {
+          after(600, () => {
             sound.play('award');
             fx.banner(e.award === 'road' ? '最长道路' : '最大军队', `${pname(e.pid)} 获得 2 分`, pcolor(e.pid));
             fx.pulse($(`#pl-${e.pid}`), 'flash-gold');
-          }, 600);
+          });
         }
         break;
       case 'win':
-        setTimeout(() => {
+        after(fx.reduced() ? 0 : 700, () => {
           fx.confetti(g.players.map((p) => p.color).concat(['#f5d26b']));
           sound.play(e.pid === S.you ? 'win' : me() ? 'lose' : 'win');
           fx.banner(e.pid === S.you ? '你赢了！' : `${pname(e.pid)} 获胜`, '', pcolor(e.pid), { big: true });
-        }, 700);
-        setTimeout(showGameOver, 2600);
+        });
+        setTimeout(showGameOver, fx.reduced() ? 250 : 2450);
         break;
     }
   }
-  void prevGame;
 }
 
 // ======================= 弹窗 =======================
@@ -1276,16 +1332,14 @@ function renderTradePanel() {
 }
 
 // ---------- 结束 ----------
-function showGameOver() {
+function showGameOver(reopen = false) {
   const g = S.game;
-  if (!g || g.phase !== 'ended' || S.overShown) return;
+  if (!g || g.phase !== 'ended' || (S.overShown && !reopen)) return;
   S.overShown = true;
   const ranked = g.players.slice().sort((a, b) => b.vp - a.vp);
   const isHost = S.room.host === S.you;
-  const mins = Math.max(1, Math.round((Date.now() - (S.startTime || Date.now())) / 60000));
-  void mins;
   const root = openModal(
-    `<div class="trophy">🏆</div><h2>${esc(pname(g.winner))} 赢得了卡坦岛！</h2>
+    `<div class="trophy">${icon('trophy')}</div><h2>${esc(pname(g.winner))} 赢得了卡坦岛！</h2>
     <p class="muted">共 ${g.turnCount} 回合，目标 ${g.targetVP} 分</p>
     <ol class="ranking">${ranked
       .map((p, i) => {
@@ -1312,7 +1366,8 @@ function showGameOver() {
 // ---------- 设置 / 规则 ----------
 function openSettings() {
   const root = openModal(
-    `<h2>声音设置</h2>
+    `<h2>声音与动画</h2>
+    <label class="row"><input type="checkbox" id="s-motion" ${fx.reduced() ? 'checked' : ''} ${fx.systemReduced.matches ? 'disabled' : ''}> 减少动态效果${fx.systemReduced.matches ? '（已跟随系统）' : ''}</label>
     <label class="row"><input type="checkbox" id="s-sfx" ${sound.sfxOn ? 'checked' : ''}> 音效</label>
     <label class="row">音效音量 <input type="range" id="s-sfxv" min="0" max="1" step="0.05" value="${sound.sfxVol}"></label>
     <label class="row"><input type="checkbox" id="s-music" ${sound.musicOn ? 'checked' : ''}> 背景音乐</label>
@@ -1321,6 +1376,11 @@ function openSettings() {
     <div class="modal-actions"><button class="btn primary" data-close>完成</button></div>`,
     { cls: 'settings' }
   );
+  $('#s-motion', root).onchange = e => {
+    LS.set('catan.reduceMotion', e.target.checked);
+    document.documentElement.classList.toggle('quiet', e.target.checked);
+    if (e.target.checked) fx.clear();
+  };
   $('#s-sfx', root).onchange = (e) => (sound.unlock(), sound.setSfx(e.target.checked), sound.play('click'));
   $('#s-sfxv', root).oninput = (e) => sound.setSfxVol(Number(e.target.value));
   $('#s-sfxv', root).onchange = () => sound.play('gain', 'wheat');
@@ -1532,7 +1592,11 @@ function initGameUI() {
     renderTabs();
   };
   $('#toggle-players').onclick = () => document.body.classList.toggle('players-open');
-  $('#board-wrap').addEventListener('pointerdown', () => document.body.classList.remove('players-open', 'side-open'));
+  $('#board-wrap').addEventListener('pointerdown', () => {
+    document.body.classList.remove('players-open', 'side-open');
+    $('#tile-tip').hidden = true;
+    board.highlightResource(null);
+  });
 
   document.addEventListener('keydown', (e) => {
     if (e.target.matches('input, textarea')) return;
@@ -1540,6 +1604,7 @@ function initGameUI() {
     const g = S.game;
     const k = e.key.toLowerCase();
     if (k === 'escape') {
+      board.highlightResource(null);
       if (modalKind() && !['discard', 'steal'].includes(modalKind())) closeModal();
       else if (S.mode) {
         S.mode = null;
@@ -1552,7 +1617,7 @@ function initGameUI() {
     else if (k === '-') board.zoom(1.2);
     else if (k === '0') board.fit();
     if (!me()) return;
-    if (k === 'r' && isMyTurn() && g.sub === 'roll') act('roll');
+    if (k === 'r' && isMyTurn() && g.sub === 'roll') doAction('roll');
     else if (k === 'e' && isMyTurn() && g.sub === 'main') doAction('end');
     else if (k === 'e' && g.sub === 'special' && g.special === S.you) doAction('endSpecial');
     else if (k === 't' && isMyTurn() && g.sub === 'main') openTrade();
@@ -1570,6 +1635,7 @@ function initGameUI() {
   });
   // 鼠标悬停地块显示信息
   $('#board').addEventListener('pointerover', (e) => {
+    if (e.pointerType === 'touch') return;
     const t = e.target.closest('.tile');
     const tip = $('#tile-tip');
     if (!t || !S.board) return (tip.hidden = true);
@@ -1580,6 +1646,7 @@ function initGameUI() {
   $('#board').addEventListener('pointerleave', () => ($('#tile-tip').hidden = true));
 }
 
+document.documentElement.classList.toggle('quiet', !!LS.get('catan.reduceMotion', false));
 upgradeToHttps();
 initVoiceUI();
 initHome();

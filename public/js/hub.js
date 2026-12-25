@@ -28,32 +28,6 @@ const PREVIEW = [
 ];
 
 // ---------------- 盒盖插画 ----------------
-// 卡坦岛：用固定种子画一座 19 块的小岛
-function catanArt() {
-  const colors = ['#3f8a47', '#d98a58', '#a6d468', '#f0cf62', '#9aa3ae', '#3f8a47', '#a6d468', '#f0cf62', '#d98a58', '#e8d4a0', '#9aa3ae', '#3f8a47', '#f0cf62', '#a6d468', '#d98a58', '#3f8a47', '#f0cf62', '#9aa3ae', '#a6d468'];
-  const rows = [3, 4, 5, 4, 3];
-  const R = 15;
-  const W = Math.sqrt(3) * R;
-  let i = 0;
-  let hexes = '';
-  rows.forEach((n, r) => {
-    for (let c = 0; c < n; c++) {
-      const x = 160 + (c - (n - 1) / 2) * W;
-      const y = 100 + (r - 2) * R * 1.5;
-      const pts = [];
-      for (let k = 0; k < 6; k++) {
-        const a = (Math.PI / 180) * (60 * k - 90);
-        pts.push(`${(x + (R - 0.6) * Math.cos(a)).toFixed(1)},${(y + (R - 0.6) * Math.sin(a)).toFixed(1)}`);
-      }
-      hexes += `<polygon points="${pts.join(' ')}" fill="${colors[i++]}" stroke="rgba(40,25,10,.55)" stroke-width="1.2"/>`;
-    }
-  });
-  return `<svg viewBox="0 0 320 200" aria-hidden="true">
-    <ellipse cx="160" cy="104" rx="104" ry="86" fill="#e7cf94" opacity=".9"/>
-    ${hexes}
-    <circle cx="160" cy="100" r="5.5" fill="#f6ecd2" stroke="#7a5531"/>
-  </svg>`;
-}
 // 工业革命：黄昏的工业城，烟囱、运河与铁路桥上的蒸汽机车
 function brassArt() {
   const stacks = [
@@ -85,7 +59,8 @@ function brassArt() {
   </svg>`;
 }
 const ART = {
-  catan: catanArt, brass: brassArt,
+  catan: () => '<img src="/catan/art/cover.jpg" width="720" height="480" alt="" loading="lazy">',
+  brass: brassArt,
   'cat-time': () => '<img src="/cat-time/cover.png" width="704" height="440" alt="" loading="lazy">',
 };
 

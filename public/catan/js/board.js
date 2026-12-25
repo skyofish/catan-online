@@ -1,24 +1,11 @@
 // 棋盘 SVG 渲染：地形、数字、港口、道路、建筑、强盗、可点击热点，以及平移/缩放。
-const NS = 'http://www.w3.org/2000/svg';
-export const S = 60; // 每个单位长度对应的像素
+import { S, el, drawCoast, drawLandscape, drawPort, drawBandit, drawBuilding } from './art.js';
+export { S, el };
 
 export const RES_LIST = ['wood', 'brick', 'sheep', 'wheat', 'ore'];
 export const RES_NAME = { wood: '木材', brick: '砖块', sheep: '羊毛', wheat: '小麦', ore: '矿石', any: '任意' };
 export const TERRAIN_NAME = { forest: '森林', hills: '丘陵', pasture: '牧场', fields: '麦田', mountains: '山脉', desert: '沙漠' };
 const PIPS = { 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 8: 5, 9: 4, 10: 3, 11: 2, 12: 1 };
-
-export function el(tag, attrs = {}, parent = null) {
-  const e = document.createElementNS(NS, tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v === undefined || v === null) continue;
-    if (k === 'class') e.setAttribute('class', v);
-    else if (k === 'style') e.setAttribute('style', v);
-    else if (k === 'text') e.textContent = v;
-    else e.setAttribute(k, v);
-  }
-  if (parent) parent.appendChild(e);
-  return e;
-}
 
 function hexPoints(cx, cy, r) {
   const pts = [];
@@ -29,257 +16,134 @@ function hexPoints(cx, cy, r) {
   return pts.join(' ');
 }
 
-// 可复现的伪随机数，保证每块地形的装饰在不同客户端上一致
-function seeded(seed) {
-  let s = seed * 9301 + 49297;
-  return () => {
-    s = (s * 9301 + 49297) % 233280;
-    return s / 233280;
-  };
-}
-
-// 判断点是否在尖顶六边形内（单位：像素）
-function inHex(px, py, r) {
-  const x = Math.abs(px);
-  const y = Math.abs(py);
-  const h = (Math.sqrt(3) / 2) * r;
-  return x <= h && x * 0.5 + y * (Math.sqrt(3) / 2) <= h;
-}
-
-function scatter(rnd, n, r, minDist) {
-  const pts = [];
-  let guard = 0;
-  while (pts.length < n && guard++ < 400) {
-    const x = (rnd() * 2 - 1) * r;
-    const y = (rnd() * 2 - 1) * r;
-    if (!inHex(x, y, r)) continue;
-    if (Math.hypot(x, y) < 22) continue; // 给数字牌留空间
-    if (pts.some((p) => Math.hypot(p.x - x, p.y - y) < minDist)) continue;
-    pts.push({ x, y });
-  }
-  return pts.sort((a, b) => a.y - b.y);
-}
-
-function drawTerrainArt(g, terrain, seed) {
-  const rnd = seeded(seed + 7);
-  const R = S * 0.8;
-  if (terrain === 'forest') {
-    for (const p of scatter(rnd, 9, R, 15)) {
-      const h = 14 + rnd() * 8;
-      const shade = rnd() < 0.5 ? '#1d4a24' : '#2a5f2c';
-      el('rect', { x: p.x - 1.2, y: p.y, width: 2.4, height: 4, fill: '#5a3a1e' }, g);
-      el('polygon', { points: `${p.x},${p.y - h} ${p.x - 7},${p.y + 1} ${p.x + 7},${p.y + 1}`, fill: shade }, g);
-      el('polygon', { points: `${p.x},${p.y - h - 4} ${p.x - 5},${p.y - h * 0.4} ${p.x + 5},${p.y - h * 0.4}`, fill: '#3d7a3a' }, g);
-    }
-  } else if (terrain === 'pasture') {
-    for (const p of scatter(rnd, 10, R, 12)) {
-      el('path', { d: `M${p.x - 4},${p.y} q2,-6 3,0 q1,-7 3,0 q2,-5 3,0`, stroke: '#4f8a2b', 'stroke-width': 1.4, fill: 'none', 'stroke-linecap': 'round' }, g);
-    }
-    for (const p of scatter(rnd, 4, R * 0.8, 18)) {
-      const s = el('g', { transform: `translate(${p.x},${p.y})`, class: 'sheep-bob', style: `animation-delay:${(rnd() * 3).toFixed(2)}s` }, g);
-      el('ellipse', { cx: 0, cy: 0, rx: 6.5, ry: 4.5, fill: '#fbfbf4', stroke: '#c9c6b4', 'stroke-width': 0.6 }, s);
-      el('circle', { cx: 5.5, cy: -2, r: 2.4, fill: '#3a3a3a' }, s);
-      el('line', { x1: -3, y1: 4, x2: -3, y2: 7, stroke: '#3a3a3a', 'stroke-width': 1.2 }, s);
-      el('line', { x1: 3, y1: 4, x2: 3, y2: 7, stroke: '#3a3a3a', 'stroke-width': 1.2 }, s);
-    }
-  } else if (terrain === 'fields') {
-    for (let row = -3; row <= 3; row++) {
-      const y = row * 11;
-      el('path', { d: `M${-38 + Math.abs(row) * 6},${y} Q0,${y - 5} ${38 - Math.abs(row) * 6},${y}`, stroke: '#c1902a', 'stroke-width': 1.2, fill: 'none', opacity: 0.6 }, g);
-    }
-    for (const p of scatter(rnd, 7, R * 0.92, 15)) {
-      const s = el('g', { transform: `translate(${p.x},${p.y})` }, g);
-      for (const dx of [-3, 0, 3]) {
-        el('line', { x1: dx * 0.6, y1: 6, x2: dx, y2: -6, stroke: '#9a6b16', 'stroke-width': 1 }, s);
-        el('ellipse', { cx: dx, cy: -7, rx: 1.6, ry: 3.5, fill: '#f6d55c', stroke: '#b98a20', 'stroke-width': 0.5 }, s);
-      }
-    }
-  } else if (terrain === 'hills') {
-    for (const p of scatter(rnd, 4, R * 0.85, 22)) {
-      el('path', { d: `M${p.x - 16},${p.y + 6} Q${p.x},${p.y - 14} ${p.x + 16},${p.y + 6} Z`, fill: '#a34a26', opacity: 0.75 }, g);
-    }
-    for (const p of scatter(rnd, 4, R * 0.85, 18)) {
-      const s = el('g', { transform: `translate(${p.x},${p.y})` }, g);
-      for (const [bx, by] of [[-6, 0], [1, 0], [-2.5, -4.5]]) el('rect', { x: bx, y: by, width: 6.5, height: 4, fill: '#d46a3a', stroke: '#7d3216', 'stroke-width': 0.7, rx: 0.5 }, s);
-    }
-  } else if (terrain === 'mountains') {
-    for (const p of scatter(rnd, 5, R * 0.85, 20)) {
-      const w = 13 + rnd() * 6;
-      const h = 18 + rnd() * 8;
-      el('polygon', { points: `${p.x - w},${p.y + 6} ${p.x},${p.y - h} ${p.x + w},${p.y + 6}`, fill: '#5d6470' }, g);
-      el('polygon', { points: `${p.x},${p.y - h} ${p.x + w},${p.y + 6} ${p.x + w * 0.2},${p.y + 6}`, fill: '#474d57' }, g);
-      el('polygon', { points: `${p.x - w * 0.32},${p.y - h * 0.55} ${p.x},${p.y - h} ${p.x + w * 0.32},${p.y - h * 0.55} ${p.x + w * 0.1},${p.y - h * 0.62} ${p.x - w * 0.08},${p.y - h * 0.5}`, fill: '#eef2f7' }, g);
-    }
-  } else if (terrain === 'desert') {
-    for (let i = 0; i < 4; i++) {
-      const y = -24 + i * 15 + rnd() * 5;
-      el('path', { d: `M${-34 + rnd() * 10},${y} q14,-8 28,0 t28,0`, stroke: '#c9a45e', 'stroke-width': 1.6, fill: 'none', opacity: 0.8 }, g);
-    }
-    for (const p of scatter(rnd, 2, R * 0.75, 25)) {
-      const c = el('g', { transform: `translate(${p.x},${p.y})`, fill: '#5f8f3a' }, g);
-      el('rect', { x: -2.5, y: -12, width: 5, height: 16, rx: 2.5 }, c);
-      el('path', { d: 'M-2,-2 h-5 v-6', stroke: '#5f8f3a', 'stroke-width': 3, fill: 'none', 'stroke-linecap': 'round' }, c);
-      el('path', { d: 'M2,-5 h5 v-5', stroke: '#5f8f3a', 'stroke-width': 3, fill: 'none', 'stroke-linecap': 'round' }, c);
-    }
-  }
+// 路与建筑的 DOM 只在落子或升级时改变。联机状态刷新不打断正在播放的动画。
+function layRoad(parent, edge, vertices, source, color, fresh) {
+  const [a, b] = (source ? edge.v : edge.v.slice().reverse()).map(i => vertices[i]);
+  const angle = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+  const outer = el('g', { transform: `translate(${a.x * S},${a.y * S}) rotate(${angle})`, 'data-edge': edge.id }, parent);
+  const road = el('g', { class: 'road' + (fresh ? ' fresh' : '') }, outer);
+  el('rect', { x: 5, y: -5.6, width: 50, height: 12, rx: 3, fill: '#3e251b', class: 'road-rim' }, road);
+  el('rect', { x: 6.5, y: -4.4, width: 47, height: 8.6, rx: 2, fill: color }, road);
+  el('path', { d: 'M8-2.8H52', stroke: '#ffffff8c', 'stroke-width': 1.6 }, road);
+  el('path', { d: 'M8 3H52', stroke: '#36140666', 'stroke-width': 2.4 }, road);
+  return outer;
 }
 
 export class BoardView {
-  constructor(svg, handlers) {
+  constructor(svg, handlers = {}) {
     this.svg = svg;
     this.handlers = handlers; // { vertex(id), edge(id), tile(id) }
     this.board = null;
     this.vb = { x: 0, y: 0, w: 100, h: 100 };
     this.home = null;
     this.layers = {};
-    this.prevBuildings = {};
-    this.prevRoads = {};
-    this.prevRobber = null;
-    this.setupPanZoom();
-  }
-
-  layer(name) {
-    return this.layers[name];
+    this.roads = new Map();
+    this.buildings = new Map();
+    if (handlers.vertex) this.setupPanZoom();
+    new ResizeObserver(() => {
+      if (this.svg.clientWidth && !this.panned) this.fit();
+    }).observe(svg);
   }
 
   setBoard(board, animateIntro = true) {
     this.board = board;
     const svg = this.svg;
-    [...svg.querySelectorAll('g.layer')].forEach((n) => n.remove());
-    for (const n of ['shore', 'tiles', 'ports', 'tokens', 'roads', 'buildings', 'robber', 'hot', 'fx']) this.layers[n] = el('g', { class: `layer layer-${n}` }, svg);
-
-    const xs = board.vertices.map((v) => v.x * S);
-    const ys = board.vertices.map((v) => v.y * S);
-    const pad = S * (window.innerWidth < 600 ? 0.95 : 1.3);
-    const minX = Math.min(...xs) - pad;
-    const minY = Math.min(...ys) - pad;
-    this.home = { x: minX, y: minY, w: Math.max(...xs) + pad - minX, h: Math.max(...ys) + pad - minY };
+    svg.replaceChildren();
+    svg.classList.toggle('entering', animateIntro);
+    clearTimeout(this.introTimer);
+    if (animateIntro) this.introTimer = setTimeout(() => svg.classList.remove('entering'), 1100);
+    this.buildings.clear();
+    this.roads.clear();
+    this.prevRobber = null;
+    this.selected = null;
+    for (const n of ['shore', 'tiles', 'ports', 'tokens', 'roads', 'buildings', 'robber', 'hot']) {
+      this.layers[n] = el('g', { class: `layer layer-${n}` }, svg);
+    }
+    const xs = board.vertices.map(v => Math.abs(v.x * S));
+    const ys = board.vertices.map(v => Math.abs(v.y * S));
+    const halfW = Math.max(...xs.map(x => x + 24), ...board.ports.map(p => Math.abs(p.x * S) + 29));
+    const halfH = Math.max(...ys.map(y => y + 25), ...board.ports.map(p => Math.abs(p.y * S) + 29));
+    this.home = { x: -halfW, y: -halfH, w: halfW * 2, h: halfH * 2 };
     this.fit();
+    drawCoast(this.layers.shore, board);
 
-    // 沙滩轮廓
-    for (const t of board.tiles) el('polygon', { points: hexPoints(t.x * S, t.y * S, S * 1.13), fill: '#e7cf94', stroke: '#d8bb76', 'stroke-width': 2 }, this.layers.shore);
-    for (const t of board.tiles) el('polygon', { points: hexPoints(t.x * S, t.y * S, S * 1.04), fill: '#efdcaa' }, this.layers.shore);
-
-    const order = board.tiles.slice().sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
-    const rank = new Map(order.map((t, i) => [t.id, i]));
+    const variants = {};
     for (const t of board.tiles) {
-      const delay = animateIntro ? rank.get(t.id) * 45 : 0;
-      const outer = el('g', { transform: `translate(${t.x * S},${t.y * S})` }, this.layers.tiles);
-      const g = el('g', { class: `tile t-${t.terrain}${animateIntro ? ' intro' : ''}`, 'data-tile': t.id, style: `animation-delay:${delay}ms` }, outer);
-      el('polygon', { points: hexPoints(0, 0, S * 0.985), fill: `url(#g-${t.terrain})`, class: 'hex' }, g);
-      const art = el('g', { class: 'art', 'clip-path': 'url(#hexclip)' }, g);
-      drawTerrainArt(art, t.terrain, t.id + board.tiles.length * 13);
-      el('polygon', { points: hexPoints(0, 0, S * 0.985), fill: 'none', stroke: 'rgba(60,40,20,.55)', 'stroke-width': 2.2, class: 'hex-edge' }, g);
-      el('polygon', { points: hexPoints(0, 0, S * 0.94), fill: 'none', stroke: 'rgba(255,255,255,.18)', 'stroke-width': 1.2 }, g);
+      const pos = { transform: `translate(${t.x * S},${t.y * S})` };
+      const delay = Math.round(Math.hypot(t.x, t.y) * 350 / board.size);
+      const outer = el('g', pos, this.layers.tiles);
+      const g = el('g', { class: `tile t-${t.terrain}`, 'data-tile': t.id, style: `--delay:${delay}ms` }, outer);
+      const pts = hexPoints(0, 0, S - .6);
+      el('polygon', { points: pts, fill: `url(#g-${t.terrain})`, stroke: '#875935', 'stroke-width': 1.4 }, g);
+      const variant = variants[t.terrain] || 0;
+      variants[t.terrain] = variant + 1;
+      drawLandscape(g, t.terrain, variant);
+      el('polygon', { points: hexPoints(0, 0, S - 2), class: 'hex-edge', fill: 'none', stroke: 'url(#g-rim)', 'stroke-width': 1.6 }, g);
+      el('polygon', { points: hexPoints(0, 0, S - 4), class: 'lit' }, g);
       t._g = g;
-      // 数字牌
       if (t.number) {
-        const tok = el('g', { transform: `translate(${t.x * S},${t.y * S})` }, this.layers.tokens);
-        const inner = el('g', { class: `token${animateIntro ? ' intro' : ''}${t.number === 6 || t.number === 8 ? ' red' : ''}`, 'data-num': t.number, style: `animation-delay:${delay + 500}ms` }, tok);
-        el('circle', { r: 17.5, cy: 1.5, fill: 'rgba(0,0,0,.35)' }, inner);
-        el('circle', { r: 17, fill: 'url(#g-token)', stroke: '#8a6a3a', 'stroke-width': 1.2 }, inner);
+        const tok = el('g', { ...pos, style: `--delay:${delay + 230}ms`, class: 'token-drop' }, this.layers.tokens);
+        const inner = el('g', { class: `token${t.number === 6 || t.number === 8 ? ' red' : ''}`, 'data-num': t.number }, tok);
+        el('circle', { r: 19.8, cy: 2.6, fill: '#46241988' }, inner);
+        el('circle', { r: 19, cy: .6, fill: '#aa6c39', stroke: '#54311f', 'stroke-width': 1.1 }, inner);
+        el('circle', { r: 18, cy: -.6, fill: 'url(#g-token)', stroke: '#fff5cb', 'stroke-width': .9 }, inner);
+        el('circle', { r: 16.3, cy: -.6, stroke: '#ae713888', fill: 'none', 'stroke-width': .8 }, inner);
         el('text', { y: 5, class: 'num', text: t.number }, inner);
         const n = PIPS[t.number];
-        for (let i = 0; i < n; i++) el('circle', { cx: (i - (n - 1) / 2) * 3.6, cy: 11, r: 1.25, class: 'pip' }, inner);
+        for (let i = 0; i < n; i++) el('circle', { cx: (i - (n - 1) / 2) * 4.1, cy: 10.5, r: 1.45, class: 'pip' }, inner);
         t._tok = inner;
       }
     }
-
-    // 港口
     for (const p of board.ports) {
-      const g = el('g', { class: `port${animateIntro ? ' intro' : ''}`, style: `animation-delay:${900 + p.id * 40}ms` }, this.layers.ports);
-      for (const vid of p.vertices) {
-        const v = board.vertices[vid];
-        el('line', { x1: v.x * S, y1: v.y * S, x2: p.x * S, y2: p.y * S, stroke: '#7a5531', 'stroke-width': 4, 'stroke-linecap': 'round' }, g);
-        el('line', { x1: v.x * S, y1: v.y * S, x2: p.x * S, y2: p.y * S, stroke: '#b98a55', 'stroke-width': 2, 'stroke-dasharray': '3 3' }, g);
-      }
-      const c = el('g', { transform: `translate(${p.x * S},${p.y * S})` }, g);
-      el('circle', { r: 16, fill: '#f6ecd2', stroke: '#7a5531', 'stroke-width': 2 }, c);
-      if (p.type === 'any') {
-        el('text', { y: 4, class: 'port-ratio big', text: '3:1' }, c);
-        el('title', { text: '港口：任意资源 3 换 1' }, c);
-      } else {
-        el('use', { href: `#i-${p.type}`, x: -10, y: -14, width: 20, height: 20 }, c);
-        el('text', { y: 12, class: 'port-ratio', text: '2:1' }, c);
-        el('title', { text: `港口：${RES_NAME[p.type]} 2 换 1` }, c);
-      }
+      const pier = drawPort(this.layers.ports, board, p, 400 + p.id * 19);
+      el('title', { text: p.type === 'any' ? '任意资源 3 换 1' : RES_NAME[p.type] + ' 2 换 1' }, pier);
     }
-
-    this.robberEl = el('g', { class: 'robber' }, this.layers.robber);
-    const rb = el('g', { class: 'robber-body' }, this.robberEl);
-    el('ellipse', { cx: 0, cy: 14, rx: 11, ry: 4, fill: 'rgba(0,0,0,.4)' }, rb);
-    el('path', { d: 'M-9,13 C-10,2 -7,-4 -4,-6 A7,7 0 1 1 4,-6 C7,-4 10,2 9,13 Z', fill: '#2d2a33', stroke: '#111', 'stroke-width': 1.5 }, rb);
-    el('ellipse', { cx: -2.5, cy: -12, rx: 2, ry: 3, fill: 'rgba(255,255,255,.25)' }, rb);
-    this.prevBuildings = {};
-    this.prevRoads = {};
-    this.prevRobber = null;
+    this.robberEl = drawBandit(this.layers.robber);
   }
 
-  // ---------- 动态内容 ----------
   update(game, opts = {}) {
     if (!this.board) return;
     const B = this.board;
-    const colorOf = {};
-    for (const p of game.players) colorOf[p.id] = p.color;
-
-    const RL = this.layers.roads;
-    RL.textContent = '';
-    for (const [eid, owner] of Object.entries(game.roads)) {
-      const e = B.edges[eid];
-      const a = B.vertices[e.v[0]];
-      const b = B.vertices[e.v[1]];
-      const fresh = this.prevRoads[eid] === undefined && opts.animate;
-      const g = el('g', { class: `road${fresh ? ' fresh' : ''}`, 'data-edge': eid }, RL);
-      const x1 = a.x * S + (b.x - a.x) * S * 0.14;
-      const y1 = a.y * S + (b.y - a.y) * S * 0.14;
-      const x2 = b.x * S - (b.x - a.x) * S * 0.14;
-      const y2 = b.y * S - (b.y - a.y) * S * 0.14;
-      el('line', { x1, y1, x2, y2, stroke: 'rgba(0,0,0,.55)', 'stroke-width': 10, 'stroke-linecap': 'round' }, g);
-      el('line', { x1, y1, x2, y2, stroke: colorOf[owner], 'stroke-width': 7, 'stroke-linecap': 'round', class: 'road-fill' }, g);
-      el('line', { x1, y1: y1 - 1.5, x2, y2: y2 - 1.5, stroke: 'rgba(255,255,255,.35)', 'stroke-width': 1.5, 'stroke-linecap': 'round' }, g);
-      if (game.longestRoad === owner) g.classList.add('longest');
-    }
-
-    const BL = this.layers.buildings;
-    BL.textContent = '';
-    for (const [vid, b] of Object.entries(game.buildings)) {
-      const v = B.vertices[vid];
-      const prev = this.prevBuildings[vid];
-      const fresh = opts.animate && (!prev || prev.type !== b.type);
-      const outer = el('g', { transform: `translate(${v.x * S},${v.y * S})` }, BL);
-      const g = el('g', { class: `bld ${b.type}${fresh ? ' fresh' : ''}`, 'data-vertex': vid }, outer);
-      const fill = colorOf[b.owner];
-      if (b.type === 'settlement') {
-        el('path', { d: 'M-9,10 L-9,-1 L0,-10 L9,-1 L9,10 Z', fill: 'rgba(0,0,0,.35)', transform: 'translate(1.5,2)' }, g);
-        el('path', { d: 'M-9,10 L-9,-1 L0,-10 L9,-1 L9,10 Z', fill, stroke: '#1d1d1d', 'stroke-width': 1.6, 'stroke-linejoin': 'round' }, g);
-        el('path', { d: 'M-9,-1 L0,-10 L9,-1', fill: 'none', stroke: 'rgba(255,255,255,.45)', 'stroke-width': 1.4 }, g);
-        el('rect', { x: -2.5, y: 3, width: 5, height: 7, fill: 'rgba(0,0,0,.35)' }, g);
-      } else {
-        el('path', { d: 'M-14,11 L-14,-2 L-6,-2 L-6,-11 L1,-17 L8,-11 L8,-2 L14,-2 L14,11 Z', fill: 'rgba(0,0,0,.35)', transform: 'translate(1.5,2)' }, g);
-        el('path', { d: 'M-14,11 L-14,-2 L-6,-2 L-6,-11 L1,-17 L8,-11 L8,-2 L14,-2 L14,11 Z', fill, stroke: '#1d1d1d', 'stroke-width': 1.6, 'stroke-linejoin': 'round' }, g);
-        el('path', { d: 'M-6,-11 L1,-17 L8,-11', fill: 'none', stroke: 'rgba(255,255,255,.5)', 'stroke-width': 1.4 }, g);
-        el('rect', { x: -1.5, y: -8, width: 5, height: 5, fill: 'rgba(255,240,180,.85)' }, g);
-        el('rect', { x: -11, y: 2, width: 4, height: 4, fill: 'rgba(255,240,180,.85)' }, g);
-        el('rect', { x: 8, y: 2, width: 4, height: 4, fill: 'rgba(255,240,180,.85)' }, g);
+    const colors = Object.fromEntries(game.players.map(p => [p.id, p.color]));
+    for (const [id, owner] of Object.entries(game.roads)) {
+      if (!this.roads.has(id)) {
+        const e = B.edges[id];
+        const v = B.vertices[e.v[0]];
+        const fromA = game.buildings[v.id]?.owner === owner || v.edges.some(i => i !== e.id && game.roads[i] === owner);
+        this.roads.set(id, layRoad(this.layers.roads, e, B.vertices, fromA, colors[owner], opts.animate));
       }
+      this.roads.get(id).classList.toggle('longest', game.longestRoad === owner);
+    }
+    for (const [id, piece] of Object.entries(game.buildings)) {
+      const v = B.vertices[id];
+      const prev = this.buildings.get(id);
+      if (prev && prev.dataset.type === piece.type) continue;
+      prev?.remove();
+      const base = el('g', { transform: `translate(${v.x * S},${v.y * S})`, 'data-type': piece.type }, this.layers.buildings);
+      const g = el('g', { class: `bld ${piece.type}${opts.animate ? ' fresh' : ''}`, 'data-vertex': id }, base);
+      drawBuilding(g, piece.type, colors[piece.owner]);
+      this.buildings.set(id, base);
     }
 
-    // 强盗
-    const rt = B.tiles[game.robber];
-    this.robberEl.style.transform = `translate(${rt.x * S}px, ${rt.y * S + 2}px)`;
-    if (this.prevRobber !== null && this.prevRobber !== game.robber && opts.animate) {
+    // 在有数字的地块挪到筹码右侧，玩家仍可查看被封锁的点数。
+    if (this.prevRobber !== game.robber) {
+      const t = B.tiles[game.robber];
       this.robberEl.classList.remove('jump');
-      void this.robberEl.getBoundingClientRect();
-      this.robberEl.classList.add('jump');
+      if (this.prevRobber !== null && opts.animate) {
+        void this.robberEl.getBoundingClientRect();
+        this.robberEl.classList.add('jump');
+      }
+      this.robberEl.style.transform = `translate(${t.x * S + (t.number ? 30 : 0)}px,${t.y * S + 2}px)`;
+      for (const tile of B.tiles) {
+        tile._g.classList.toggle('robbed', tile.id === t.id);
+        tile._tok?.classList.toggle('robbed', tile.id === t.id);
+      }
+      this.prevRobber = game.robber;
     }
+    const sum = game.dice && game.dice[0] + game.dice[1];
     for (const t of B.tiles) {
-      t._g.classList.toggle('robbed', t.id === game.robber);
-      if (t._tok) t._tok.classList.toggle('robbed', t.id === game.robber);
+      t._tok?.classList.toggle('rolled', t.number === sum && t.id !== game.robber);
     }
-
-    this.prevBuildings = JSON.parse(JSON.stringify(game.buildings));
-    this.prevRoads = { ...game.roads };
-    this.prevRobber = game.robber;
   }
 
   // 可点击位置。触屏上路口和道路需要“点一下选中、再点一下确认”，避免误建。
@@ -292,19 +156,39 @@ export class BoardView {
     this.svg.classList.toggle('placing', !!kind);
     if (!kind || !this.board) return;
     const B = this.board;
-    const add = (g, x, y, fire, confirm, key) => {
-      const h = { g, x, y, fire, confirm, key };
+    const add = (g, x, y, fire, confirm, key, preview) => {
+      const h = { g, x, y, fire, confirm, key, preview };
+      g.addEventListener('pointerenter', ev => {
+        if (ev.pointerType !== 'touch') {
+          preview?.();
+          g.classList.add('aim');
+        }
+      });
+      g.addEventListener('pointerleave', () => g.classList.remove('aim'));
+      if (preview) g.addEventListener('focus', preview, { once: true });
       this.hots.push(h);
       g.addEventListener('click', (ev) => this.hit(ev, () => this.pick(h)));
-      g.addEventListener('keydown', (ev) => ev.key === 'Enter' && fire());
+      g.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          fire();
+        }
+      });
     };
     if (kind === 'vertex' || kind === 'city') {
       for (const id of ids) {
         const v = B.vertices[id];
-        const g = el('g', { class: 'hot hot-v', transform: `translate(${v.x * S},${v.y * S})`, tabindex: 0, role: 'button', 'aria-label': kind === 'city' ? '升级为城市' : '在此建造' }, H);
+        const g = el('g', { class: 'hot hot-v' + (kind === 'city' ? ' upgrade' : ''), transform: `translate(${v.x * S},${v.y * S})`, tabindex: 0, role: 'button', 'aria-label': kind === 'city' ? '升级为城市' : '在此建造' }, H);
         el('circle', { r: 25, fill: 'transparent' }, g);
-        el('circle', { r: kind === 'city' ? 14 : 9, class: 'ring', stroke: color, fill: kind === 'city' ? 'none' : color }, g);
-        add(g, v.x * S, v.y * S, () => this.handlers.vertex(id), true, kind + id);
+        const city = kind === 'city';
+        el('circle', { r: city ? 17 : 8.4, class: 'ring', fill: city ? 'none' : color }, g);
+        if (!city) el('path', { d: 'M-3.5 0h7M0-3.5v7', class: 'cross', stroke: color === '#f5f5f5' ? '#16384b' : 'white', 'stroke-width': 2, 'stroke-linecap': 'round' }, g);
+        // 显示真正的棋子预览，不改变原有的点击范围。
+        const preview = () => {
+          if (g.querySelector('.ghost-piece')) return;
+          drawBuilding(el('g', { class: 'ghost-piece' }, g), city ? 'city' : 'settlement', color);
+        };
+        add(g, v.x * S, v.y * S, () => this.handlers.vertex(id), true, kind + id, preview);
       }
     } else if (kind === 'edge') {
       for (const id of ids) {
@@ -324,7 +208,7 @@ export class BoardView {
         const t = B.tiles[id];
         const g = el('g', { class: 'hot hot-t', transform: `translate(${t.x * S},${t.y * S})`, tabindex: 0, role: 'button', 'aria-label': '把强盗移到这里' }, H);
         el('polygon', { points: hexPoints(0, 0, S * 0.9), class: 'ring' }, g);
-        el('circle', { r: 12, class: 'dot' }, g);
+        g.setAttribute('aria-label', `移动强盗到${TERRAIN_NAME[t.terrain]}${t.number || ''}`);
         add(g, t.x * S, t.y * S, () => this.handlers.tile(id), false, 't' + id);
       }
     }
@@ -350,6 +234,7 @@ export class BoardView {
     if (this.selected) this.selected.g.classList.remove('sel');
     this.selected = h;
     if (h) {
+      h.preview?.();
       h.g.classList.add('sel');
       h.g.parentNode.appendChild(h.g); // 置于最上层
     }
@@ -411,6 +296,21 @@ export class BoardView {
     return this.toScreen(((a.x + b.x) / 2) * S, ((a.y + b.y) / 2) * S);
   }
 
+  // 只用公开地图做提示，不参与产出或交易判定。
+  highlightResource(resource, duration = 0) {
+    clearTimeout(this.highlightTimer);
+    if (!this.board) return;
+    if (resource || this.highlighted) {
+      for (const tile of this.board.tiles) {
+        const active = Boolean(resource && resource === tile.resource);
+        tile._g.classList.toggle('source', active);
+        tile._g.classList.toggle('dim', Boolean(resource && !active));
+      }
+    }
+    this.highlighted = resource;
+    if (duration) this.highlightTimer = setTimeout(() => this.highlightResource(null), duration);
+  }
+
   flashNumber(num) {
     if (!this.board) return;
     for (const t of this.board.tiles) {
@@ -438,11 +338,17 @@ export class BoardView {
   applyVB() {
     const { x, y, w, h } = this.vb;
     this.svg.setAttribute('viewBox', `${x} ${y} ${w} ${h}`);
+    this.svg.classList.toggle('compact', this.svg.clientWidth / w < .72);
   }
   fit() {
     if (!this.home) return;
     const r = this.svg.getBoundingClientRect();
-    const aspect = r.width && r.height ? r.width / r.height : 1;
+    this.panned = false;
+    // 给操作提示留出一行，横屏手机优先保证棋盘的可用高度。
+    const playable = this.svg.id === 'board';
+    const inset = playable ? Math.min(47, r.height * .09) : 0;
+    const tools = playable && r.width < 460 && r.height < r.width * 1.22 ? 37 : 0;
+    const aspect = r.width && r.height ? r.width / (r.height - inset - tools) : 1;
     let { x, y, w, h } = this.home;
     if (w / h < aspect) {
       const nw = h * aspect;
@@ -453,10 +359,13 @@ export class BoardView {
       y -= (nh - h) / 2;
       h = nh;
     }
-    this.vb = { x, y, w, h };
+    const top = r.width ? (inset * w) / r.width : 0;
+    const bottom = r.width ? (tools * w) / r.width : 0;
+    this.vb = { x, y: y - top, w, h: h + top + bottom };
     this.applyVB();
   }
   zoom(f, cx, cy) {
+    this.panned = true;
     const r = this.svg.getBoundingClientRect();
     const px = cx === undefined ? 0.5 : (cx - r.left) / r.width;
     const py = cy === undefined ? 0.5 : (cy - r.top) / r.height;
@@ -508,6 +417,7 @@ export class BoardView {
       if (!this.dragMoved) svg.setPointerCapture(e.pointerId);
       this.dragMoved = true;
       const r = svg.getBoundingClientRect();
+      this.panned = true;
       this.vb.x -= (dx * this.vb.w) / r.width;
       this.vb.y -= (dy * this.vb.h) / r.height;
       last = { x: e.clientX, y: e.clientY };
