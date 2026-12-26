@@ -59,11 +59,43 @@ const fmt = (t) => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
-async function load() {
+const rankSwitch = $('#rank-switch');
+let rankRevision = 0;
+let savingRank = false;
+
+function renderRankSwitch(visible) {
+  rankSwitch.setAttribute('aria-checked', String(visible));
+  rankSwitch.classList.toggle('primary', visible);
+  rankSwitch.textContent = visible ? '已显示 · 点击隐藏' : '已隐藏 · 点击显示';
+  rankSwitch.disabled = false;
+}
+
+rankSwitch.onclick = async () => {
+  const visible = rankSwitch.getAttribute('aria-checked') === 'true';
+  savingRank = true;
+  rankSwitch.disabled = true;
+  rankSwitch.textContent = '保存中…';
   try {
-    let aiStats;
-    ({ users, ai: aiStats } = await api('/api/admin/users'));
-    renderAi(aiStats);
+    const result = await api('/api/admin/catan/leaderboard', { method: 'PATCH', body: { visible: !visible } });
+    renderRankSwitch(result.visible);
+    toast(result.visible ? '已显示卡坦岛排行榜' : '已隐藏卡坦岛排行榜', 'good');
+  } catch (e) {
+    renderRankSwitch(visible);
+    toast(e.message, 'error');
+  } finally {
+    // 忽略保存前发出的定时刷新结果。
+    rankRevision++;
+    savingRank = false;
+  }
+};
+
+async function load() {
+  const revision = rankRevision;
+  try {
+    const data = await api('/api/admin/users');
+    if (!savingRank && revision === rankRevision) renderRankSwitch(data.catanLeaderboardVisible);
+    users = data.users;
+    renderAi(data.ai);
     render();
   } catch (e) {
     if (token) toast(e.message, 'error');

@@ -196,6 +196,22 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const code = (await a.wait((m) => m.t === 'room')).d.room.code;
     const b = await loginWS('B', sBlue);
     const g = await loginWS('G', sGreen);
+    // ---------- 管理员控制卡坦岛排行榜，个人战绩与其他游戏不受影响 ----------
+    const changeRank = (visible, token) => http('PATCH', '/api/admin/catan/leaderboard', { visible }, token);
+    const rankState = (visible) => (m) => m.t === 'leaderboardVisibility' && m.d.visible === visible;
+    const getRank = () => http('GET', '/api/catan/leaderboard', null, sBlue);
+    await a.wait(rankState(true));
+    assert.strictEqual((await getRank()).status, 200, '默认显示排行榜');
+    assert.strictEqual((await changeRank(false, sRed)).status, 401);
+    assert.strictEqual((await changeRank('false', adm)).status, 400);
+    assert.strictEqual((await http('GET', '/api/admin/users', null, adm)).data.catanLeaderboardVisible, true);
+    assert.deepStrictEqual((await changeRank(false, adm)).data, { visible: false });
+    await Promise.all([a.wait(rankState(false)), b.wait(rankState(false))]);
+    const hiddenRank = await getRank();
+    assert.strictEqual(hiddenRank.status, 403);
+    assert.ok(!Object.hasOwn(hiddenRank.data, 'rows'));
+    assert.strictEqual((await http('GET', '/api/brass/leaderboard', null, sBlue)).status, 200);
+    console.log('✓ 卡坦岛排行榜默认显示、仅管理员可切换、在线同步隐藏、隐藏后接口不返回排名');
     // ---------- 邀请在线玩家 ----------
     a.send('online');
     const ol = (await a.wait((m) => m.t === 'online')).d;
@@ -268,6 +284,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     assert.deepStrictEqual((await memory(sBlue)).data, preferences, '重启后橘子仍记得这个账号');
     const a2 = await loginWS('A2', sRed);
     assert.ok(a2.msgs.some((m) => m.t === 'hello'), '重启后会话仍然有效');
+    await a2.wait(rankState(false));
+    assert.strictEqual((await http('GET', '/api/admin/users', null, adm)).data.catanLeaderboardVisible, false);
+    assert.strictEqual((await getRank()).status, 403, '重启后保留隐藏设置');
     a2.send('join', { code });
     const restored = (await a2.wait((m) => m.t === 'room' && m.d.game)).d;
     assert.ok(restored.game.board, '恢复后应下发棋盘');
@@ -278,15 +297,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     // ---------- 打完一局，记录战绩 ----------
     a2.ws.close(); // 所有真人离线，电脑代管直到分出胜负
     const deadline = Date.now() + 60000;
-    let lb = [];
+    let me;
     while (Date.now() < deadline) {
-      lb = (await http('GET', '/api/catan/leaderboard', null, sBlue)).data.rows;
-      if (lb.length) break;
+      me = (await http('GET', '/api/catan/me', null, sRed)).data;
+      if (me.stats.games) break;
       await sleep(300);
     }
-    assert.ok(lb.length >= 1, '对局结束后应出现在排行榜');
-    const me = (await http('GET', '/api/catan/me', null, sRed)).data;
-    assert.strictEqual(me.stats.games, 1);
+    assert.strictEqual(me.stats.games, 1, '排行榜隐藏期间仍然记录战绩');
+    assert.strictEqual((await getRank()).status, 403);
+    assert.deepStrictEqual((await changeRank(true, adm)).data, { visible: true });
+    const lb = (await getRank()).data.rows;
+    assert.ok(lb.length >= 1, '重新显示后应能看到隐藏期间的对局');
     assert.strictEqual(me.recent.length, 1);
     assert.strictEqual(me.recent[0].players, 3);
     users = (await http('GET', '/api/admin/users', null, adm)).data.users;

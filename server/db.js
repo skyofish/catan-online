@@ -102,9 +102,23 @@ function migrate() {
       COMMIT;
     `);
   }
+  if (v < 5) {
+    db.exec(`
+      BEGIN;
+      CREATE TABLE IF NOT EXISTS game_settings (
+        game TEXT PRIMARY KEY,
+        leaderboard_visible INTEGER NOT NULL DEFAULT 1 CHECK (leaderboard_visible IN (0, 1))
+      );
+      PRAGMA user_version = 5;
+      COMMIT;
+    `);
+  }
 }
 
 function prepare() {
+  st.getLeaderboard = db.prepare('SELECT leaderboard_visible FROM game_settings WHERE game = ?');
+  st.setLeaderboard = db.prepare(`INSERT INTO game_settings (game, leaderboard_visible) VALUES (?, ?)
+    ON CONFLICT (game) DO UPDATE SET leaderboard_visible = excluded.leaderboard_visible`);
   st.catGet = db.prepare('SELECT weights FROM cat_preferences WHERE user_id = ?');
   st.catSave = db.prepare(`INSERT INTO cat_preferences (user_id, weights) VALUES (?, ?)
     ON CONFLICT (user_id) DO UPDATE SET weights = excluded.weights`);
@@ -276,6 +290,14 @@ function recordMatch(m, players) {
   }
 }
 
+function leaderboardVisible(game) {
+  return st.getLeaderboard.get(game)?.leaderboard_visible !== 0;
+}
+
+function setLeaderboardVisible(game, visible) {
+  st.setLeaderboard.run(game, Number(visible));
+}
+
 function leaderboard(limit = 50, game = 'catan') {
   return st.leaderboard.all(game, limit);
 }
@@ -314,5 +336,7 @@ module.exports = {
   loadRooms,
   recordMatch,
   leaderboard,
+  leaderboardVisible,
+  setLeaderboardVisible,
   userSummary,
 };

@@ -34,6 +34,14 @@
       </div>
       <p id="ai-stats" class="ai-stats muted"></p>
 
+      <section class="panel">
+        <div class="table-head">
+          <h2>卡坦岛排行榜</h2>
+          <button class="btn" id="rank-switch" role="switch" aria-label="显示卡坦岛排行榜" aria-checked="false" disabled>读取中…</button>
+        </div>
+        <p class="muted">隐藏后仍会记录对局，玩家可照常查看「我的战绩」。</p>
+      </section>
+
       <form class="panel" id="add-form">
         <h2>添加账号</h2>
         <p class="muted">玩家只需输入账号即可登录，不需要密码。可一次添加多个，用空格、逗号或换行分隔；账号只能包含中英文、数字、_ . -，最长 16 个字符。</p>
@@ -60,6 +68,6 @@
   </section>
 </main>
 <div id="toast-root" aria-live="polite"></div>
-<script type="module" src="/js/admin.js"></script>
+<script type="module" src="/js/admin.js?v=rank1"></script>
 </body>
 </html>

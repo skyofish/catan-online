@@ -104,6 +104,7 @@ function connect() {
   };
   ws.onclose = () => {
     S.connected = false;
+    setRankVisible(false);
     setConn(false);
     const delay = Math.min(8000, 500 * 2 ** S.retry++);
     setTimeout(connect, delay);
@@ -155,6 +156,9 @@ function onMessage(t, d) {
     case 'kicked':
       signedOut(d.reason);
       sound.play('error');
+      break;
+    case 'leaderboardVisibility':
+      setRankVisible(d.visible);
       break;
     case 'rooms':
       renderRoomList(d);
@@ -331,11 +335,25 @@ const fmtDate = (t) => {
 };
 const pct = (w, g) => (g ? Math.round((w / g) * 100) + '%' : '—');
 
+let rankRequest = 0;
+function setRankVisible(visible) {
+  $('[data-htab="rank"]').hidden = !visible;
+  if (visible) return;
+  rankRequest++;
+  $('#htab-rank').replaceChildren();
+  if (S.homeTab === 'rank') {
+    S.homeTab = 'rooms';
+    refreshHomeTab(true);
+  }
+}
+
 async function loadRank() {
+  const request = ++rankRequest;
   const box = $('#htab-rank');
   if (!box.innerHTML) box.innerHTML = '<p class="empty">加载中…</p>';
   try {
     const { rows } = await api('/api/catan/leaderboard');
+    if (request !== rankRequest) return;
     if (!rows.length) {
       box.innerHTML = '<p class="empty">还没有完成的对局。打完第一局，这里就会出现排名。</p>';
       return;
@@ -350,6 +368,8 @@ async function loadRank() {
         )
         .join('')}</tbody></table>`;
   } catch (e) {
+    if (request !== rankRequest) return;
+    if (e.status === 403) return setRankVisible(false);
     box.innerHTML = `<p class="empty">${esc(e.message)}</p>`;
   }
 }

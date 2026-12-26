@@ -222,7 +222,23 @@ const api = {
   },
   'GET /api/admin/users': async (req) => {
     requireAdmin(req);
-    return { users: db.listUsers().map((u) => ({ ...u, enabled: !!u.enabled, online: userConns.has(u.id) })), ai: catan.aiStats(), tts: tts.publicStats() };
+    return {
+      users: db.listUsers().map((u) => ({ ...u, enabled: !!u.enabled, online: userConns.has(u.id) })),
+      ai: catan.aiStats(), tts: tts.publicStats(),
+      catanLeaderboardVisible: db.leaderboardVisible('catan'),
+    };
+  },
+  'PATCH /api/admin/catan/leaderboard': async (req) => {
+    requireAdmin(req);
+    const visible = (await readBody(req))?.visible;
+    if (typeof visible !== 'boolean') throw new HttpError(400, '请选择显示或隐藏排行榜');
+    db.setLeaderboardVisible('catan', visible);
+    for (const connections of userConns.values()) {
+      for (const conn of connections) {
+        if (conn.game === catan) conn.send({ t: 'leaderboardVisibility', d: { visible } });
+      }
+    }
+    return { visible };
   },
   'POST /api/admin/users': async (req) => {
     requireAdmin(req);
@@ -438,6 +454,7 @@ const platformHandlers = {
     conn.user = s.user;
     trackConn(conn);
     conn.send({ t: 'hello', d: { user: s.user, platform: PLATFORM_NAME } });
+    if (conn.game === catan) conn.send({ t: 'leaderboardVisibility', d: { visible: db.leaderboardVisible('catan') } });
   },
 };
 

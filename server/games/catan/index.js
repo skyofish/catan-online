@@ -875,6 +875,7 @@ module.exports = function createCatan(platform) {
     },
     'GET /api/catan/leaderboard': async (req) => {
       requireUser(req);
+      if (!db.leaderboardVisible('catan')) throw new HttpError(403, '管理员已隐藏排行榜');
       return { rows: db.leaderboard(50, 'catan') };
     },
     'GET /api/catan/demo': async (req, id, url) => {
