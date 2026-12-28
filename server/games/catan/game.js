@@ -317,14 +317,34 @@ class Game {
     if (this.specialBuild && n > 1) {
       const queue = [];
       for (let k = 1; k < n; k++) queue.push((this.turn + k) % n);
-      this.special = { queue, i: 0 };
+      this.special = { queue, i: -1 };
       this.sub = 'special';
       this.trade = null;
-      this.addLog(`特殊建造阶段：${this.players[queue[0]].name} 可以建造。`);
-      events.push({ type: 'special', pid: this.players[queue[0]].id });
-      return;
     }
-    this.turn = (this.turn + 1) % n;
+    this.advanceTurn(events);
+  }
+
+  canSpecialBuild(p) {
+    return (this.devDeck.length > 0 && hasRes(p.res, COST.dev))
+      || (p.pieces.road > 0 && hasRes(p.res, COST.road) && this.legalRoads(p.id).length > 0)
+      || (p.pieces.settlement > 0 && hasRes(p.res, COST.settlement) && this.legalSettlements(p.id).length > 0)
+      || (p.pieces.city > 0 && hasRes(p.res, COST.city) && this.legalCities(p.id).length > 0);
+  }
+
+  advanceTurn(events) {
+    // 轮到时才判断，前一位玩家可能占了空位或买走最后一张发展卡。
+    const sp = this.special;
+    if (sp) {
+      while (++sp.i < sp.queue.length) {
+        const p = this.players[sp.queue[sp.i]];
+        if (!this.canSpecialBuild(p)) continue;
+        this.addLog(`特殊建造阶段：${p.name} 可以建造或购买发展卡。`, p.id);
+        events.push({ type: 'special', pid: p.id });
+        return;
+      }
+    }
+    // 正常回合顺序不受特殊建造跳过了哪些玩家影响。
+    this.turn = (this.turn + 1) % this.players.length;
     this.startTurn(events);
   }
 
@@ -339,9 +359,24 @@ class Game {
       const fn = this['do_' + a.type];
       if (!fn) throw new Error('未知操作');
       fn.call(this, p, a, events);
+      this.resolveUnavailableActions(events);
       return { ok: true, events };
     } catch (err) {
       return { ok: false, error: err.message, events: [] };
+    }
+  }
+
+  resolveUnavailableActions(events) {
+    if (this.sub === 'special') {
+      const builder = this.players[this.special.queue[this.special.i]];
+      if (!this.canSpecialBuild(builder)) this.advanceTurn(events);
+    }
+    // 报价发出后，垄断、偷牌等也可能使原本能支付的玩家缺牌。
+    const t = this.trade;
+    if (t) {
+      for (const p of this.players) {
+        if (p.id !== t.from && !hasRes(p.res, t.get)) t.responses[p.id] = 'reject';
+      }
     }
   }
 
@@ -490,14 +525,7 @@ class Game {
     if (this.sub !== 'special') throw new Error('当前不是特殊建造阶段');
     const sp = this.players[this.special.queue[this.special.i]];
     if (sp.id !== p.id) throw new Error('还没轮到你');
-    this.special.i++;
-    if (this.special.i >= this.special.queue.length) {
-      this.turn = (this.turn + 1) % this.players.length;
-      this.startTurn(events);
-    } else {
-      const nx = this.players[this.special.queue[this.special.i]];
-      events.push({ type: 'special', pid: nx.id });
-    }
+    this.advanceTurn(events);
   }
 
   // 掷骰
@@ -741,6 +769,8 @@ class Game {
     Object.assign(g, data);
     g.rng = rng;
     g.layout = LAYOUTS[g.size];
+    // 旧版存档可能正在等一个没有可用操作的玩家。
+    g.resolveUnavailableActions([]);
     return g;
   }
 

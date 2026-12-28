@@ -83,4 +83,103 @@ for (const [size, n, sp] of configs) {
   const v = g.view(first);
   assert.strictEqual(v.players.find((p) => p.id === second).res, null, '他人手牌应隐藏');
 }
-console.log(`✅ 规则引擎模拟通过：共 ${total} 局完整对局。`);
+
+// 构造指定手牌和落点，按实际座次测试跳过、续建和交易。
+function mainPhase() {
+  const players = ['a', 'b', 'c', 'd'].map(id => ({ id, name: id }));
+  const g = new Game({ size: 6, specialBuild: true }, players);
+  g.phase = 'play';
+  g.sub = 'main';
+  g.turnCount = 5;
+  return g;
+}
+function act(g, p, type, data = {}) {
+  const result = g.act(p.id, { type, ...data });
+  assert.ok(result.ok, `${type}: ${result.error}`);
+  return result.events;
+}
+
+{
+  const g = mainPhase();
+  const [a, b, c, d] = g.players;
+  Object.assign(b.res, { wood: 1, brick: 1 }); // 没有可连接的道路
+  Object.assign(c.res, { wheat: 2, ore: 3 }); // 没有村庄可升级
+  Object.assign(d.res, { sheep: 1, wheat: 1, ore: 1 });
+  g.devDeck = [];
+  assert.deepStrictEqual(act(g, a, 'endTurn'), [{ type: 'turn', pid: b.id }]);
+  assert.strictEqual(g.turnCount, 6);
+  assert.strictEqual(g.sub, 'roll');
+  assert.strictEqual(g.special, null);
+}
+{
+  const g = mainPhase();
+  const [a, b, c, d] = g.players;
+  g.buildings[0] = { owner: c.id, type: 'settlement' };
+  Object.assign(c.res, { wood: 2, brick: 2 });
+  Object.assign(d.res, { sheep: 1, wheat: 1, ore: 1 });
+  assert.deepStrictEqual(act(g, a, 'endTurn'), [{ type: 'special', pid: c.id }]);
+  assert.strictEqual(g.act(b.id, { type: 'endSpecial' }).ok, false);
+  act(g, c, 'road', { edge: g.legalRoads(c.id)[0] });
+  assert.deepStrictEqual(g.activePlayers(), [c.id], '仍可继续建造');
+  const events = act(g, c, 'road', { edge: g.legalRoads(c.id)[0] });
+  assert.deepStrictEqual(events.at(-1), { type: 'special', pid: d.id }, '只够买发展卡也应保留机会');
+  act(g, d, 'endSpecial');
+  assert.strictEqual(g.cur(), b, '跳过特殊建造不跳过正常回合');
+  assert.strictEqual(g.turnCount, 6);
+}
+{
+  const g = mainPhase();
+  const [a, b, c, d] = g.players;
+  g.devDeck = ['knight'];
+  for (const p of [b, c]) Object.assign(p.res, { sheep: 1, wheat: 1, ore: 1 });
+  Object.assign(d.res, { wood: 1, brick: 1, sheep: 1, wheat: 3, ore: 3 });
+  d.pieces.road = 0;
+  g.roads[0] = d.id;
+  act(g, a, 'endTurn');
+  act(g, b, 'buyDev');
+  assert.deepStrictEqual(g.activePlayers(), [d.id], '发展卡刚售罄，跳过只能买卡的玩家');
+  const vertex = g.legalSettlements(d.id)[0];
+  act(g, d, 'settlement', { vertex });
+  assert.deepStrictEqual(g.activePlayers(), [d.id], '仍可升级刚建好的村庄');
+  act(g, d, 'city', { vertex });
+  assert.strictEqual(g.sub, 'roll');
+  assert.strictEqual(g.cur(), b);
+}
+{
+  const g = mainPhase();
+  const [a, b, c, d] = g.players;
+  a.res.wood = 1;
+  b.res.ore = 3;
+  Object.assign(c.res, { ore: 1, wheat: 2 });
+  Object.assign(d.res, { ore: 2, wheat: 1 });
+  act(g, a, 'proposeTrade', { give: { wood: 1 }, get: { ore: 2, wheat: 1 } });
+  const { id, responses } = g.trade;
+  assert.deepStrictEqual(responses, { [b.id]: 'reject', [c.id]: 'reject', [d.id]: 'pending' });
+  assert.strictEqual(botAction(g, b.id), null, '资源不足无需再调度电脑回应');
+  assert.strictEqual(g.act(c.id, { type: 'respondTrade', id, accept: true }).ok, false);
+  act(g, d, 'respondTrade', { id, accept: true });
+  act(g, a, 'confirmTrade', { id, with: d.id });
+  assert.strictEqual(d.res.wood, 1);
+  assert.strictEqual(a.res.ore, 2);
+  assert.strictEqual(a.res.wheat, 1);
+}
+{
+  const g = mainPhase();
+  const [a, b] = g.players;
+  a.res.wood = b.res.ore = 1;
+  act(g, a, 'proposeTrade', { give: { wood: 1 }, get: { ore: 1 } });
+  act(g, b, 'respondTrade', { id: g.trade.id, accept: true });
+  a.dev.push({ type: 'monopoly', turn: 1 });
+  act(g, a, 'playDev', { card: 'monopoly', res1: 'ore' });
+  assert.ok(Object.values(g.trade.responses).every(s => s === 'reject'), '失去交易所需手牌后自动拒绝');
+  const saved = JSON.parse(JSON.stringify(g));
+  saved.trade.responses[b.id] = 'pending';
+  assert.strictEqual(Game.fromJSON(saved).trade.responses[b.id], 'reject');
+  saved.trade = null;
+  saved.sub = 'special';
+  saved.special = { queue: [1, 2, 3], i: 0 };
+  const restored = Game.fromJSON(saved);
+  assert.strictEqual(restored.sub, 'roll', '旧存档恢复后自动跳过无法建造的玩家');
+  assert.strictEqual(restored.cur().id, b.id);
+}
+console.log(`✅ 规则引擎模拟通过：共 ${total} 局完整对局，特殊建造自动跳过与交易自动拒绝场景通过。`);

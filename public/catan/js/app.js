@@ -461,6 +461,7 @@ async function applyRoom(d) {
     S.gameId = d.room.gameId;
     S.overShown = false;
     S.prevHand = null;
+    S.seenTradeId = null;
     S.lastLogId = 0;
     board.setBoard(S.board, true);
     const isStart = events.some((e) => e.type === 'start');
@@ -1038,7 +1039,7 @@ function playEvents(events) {
         break;
       }
       case 'tradeOffer':
-        if (e.pid !== S.you) sound.play('offer');
+        if (g.trade?.responses[S.you] === 'pending') sound.play('offer');
         break;
       case 'tradeResponse':
         if (g.trade && g.trade.from === S.you) {
@@ -1312,8 +1313,14 @@ function renderTradePanel() {
   const g = S.game;
   const box = $('#trade-panel');
   const t = g.trade;
-  if (!t || !me() || g.phase === 'ended') {
+  const allRejected = t && t.from === S.you && Object.values(t.responses).every(status => status === 'reject');
+  if (!t || !me() || g.phase === 'ended' || t.responses[S.you] === 'reject' || allRejected) {
     box.hidden = true;
+    box.replaceChildren();
+    if (allRejected && S.seenTradeId !== t.id) {
+      S.seenTradeId = t.id;
+      toast('没有玩家接受这次报价');
+    }
     return;
   }
   box.hidden = false;
@@ -1338,7 +1345,7 @@ function renderTradePanel() {
       ${
         myResp === 'pending'
           ? `<div class="tp-btns"><button class="btn ghost mini" id="tp-no">拒绝</button><button class="btn primary mini" id="tp-yes" ${canAfford ? '' : 'disabled title="资源不足"'}>接受</button></div>`
-          : `<div class="tp-wait">${myResp === 'accept' ? '已接受，等待对方确认…' : '已拒绝'}</div>`
+          : '<div class="tp-wait">已接受，等待对方确认…</div>'
       }`;
     if ($('#tp-yes')) {
       $('#tp-yes').onclick = () => act('respondTrade', { id: t.id, accept: true });
@@ -1422,9 +1429,9 @@ function openRules() {
       <ul class="costs"><li>道路 ${costHTML(COST.road)}</li><li>村庄 ${costHTML(COST.settlement)}</li><li>城市 ${costHTML(COST.city)}</li><li>发展卡 ${costHTML(COST.dev)}</li></ul>
       <h3>距离规则</h3><p>村庄不能与任何建筑相邻，中间至少隔一个路口。开局后新村庄必须连接自己的道路。</p>
       <h3>掷出 7</h3><p>手牌超过 7 张的玩家弃掉一半；掷骰者移动强盗，并从相邻玩家处偷 1 张牌。</p>
-      <h3>交易</h3><p>与银行 4:1；拥有港口时 3:1 或指定资源 2:1。也可向其他玩家报价。</p>
+      <h3>交易</h3><p>与银行按 4:1 交易，拥有港口时可按 3:1 或指定资源 2:1 交易。玩家间报价时，凑不齐对方所需资源的玩家会自动拒绝。</p>
       <h3>发展卡</h3><p>每回合最多打出 1 张，本回合购买的卡下回合才能用。骰子前也可以打出。</p>
-      <h3>6 / 8 人特殊建造</h3><p>开启后，每名玩家结束回合时，其他玩家依次获得一次只能建造（不能交易）的机会。</p>
+      <h3>特殊建造</h3><p>开启后，每名玩家结束回合时，其他玩家依次可以建造或购买发展卡，不能交易。没有可用操作时自动跳过，仍可建造时可点「完成建造」提前结束。</p>
       <h3>快捷键</h3><p>R 掷骰，E 结束回合，T 交易，1–4 建造，Esc 取消，+ / − 缩放，0 复位视角。</p>
     </div>
     <div class="modal-actions"><button class="btn primary" data-close>明白了</button></div>`,
